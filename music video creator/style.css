@@ -187,11 +187,25 @@ kbd {
    ============================================================ */
 .view--player {
   position: fixed; inset: 0; z-index: 5; background: #000;
-  display: none; place-items: center; overflow: hidden;
-  cursor: pointer;
+  display: none; overflow: hidden; cursor: pointer;
+  /* two explicit rows: the picture, then the controls. The HUD never overlaps
+     the picture — even while it is fading out its row is still reserved. */
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center; align-items: center;
+  gap: clamp(.45rem, 1.4vh, 1rem);
+  padding: clamp(.5rem, 2vh, 1.4rem) clamp(.5rem, 2vw, 1.6rem);
 }
 .view--player.active { display: grid; }
 .view--player:focus { outline: none; }
+
+/* picture-only area: its own size container, so the stage can be fitted to it
+   without ever growing into the control row below */
+.player__frame {
+  position: relative;
+  width: 100%; height: 100%; min-width: 0; min-height: 0;
+  display: grid; place-items: center;
+  container-type: size;
+}
 
 .stage {
   position: relative; overflow: hidden; background: #000;
@@ -199,9 +213,9 @@ kbd {
   isolation: isolate;
   box-shadow: 0 0 0 1px rgba(255,255,255,.05);
 }
-/* fixed recording ratios, fitted inside the viewport */
-.stage--landscape { width: min(100vw, 177.7778vh); aspect-ratio: 16 / 9; }
-.stage--portrait  { height: min(100vh, 56.25vw); aspect-ratio: 9 / 16; }
+/* fixed recording ratios, fitted inside the frame (never over the HUD) */
+.stage--landscape { width: min(100cqw, 177.7778cqh); aspect-ratio: 16 / 9; }
+.stage--portrait  { height: min(100cqh, 56.25cqw); aspect-ratio: 9 / 16; }
 
 .stage__bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 /* the wrapper drifts slowly; the inner layer keeps the gentle audio pulse */
@@ -246,7 +260,8 @@ kbd {
   background: radial-gradient(120% 120% at 50% 45%, transparent 40%, rgba(0,0,0,.75) 100%);
 }
 
-.stage__content { position: relative; z-index: 1; height: 100%; width: 100%; padding: 7% 8%; }
+/* generous safe margins keep text and artwork away from the frame edges */
+.stage__content { position: relative; z-index: 1; height: 100%; width: 100%; padding: 9% 10%; }
 
 /* landscape: cover + meta on the left, lyrics on the right */
 .stage--landscape .stage__content {
@@ -265,7 +280,7 @@ kbd {
   grid-template-rows: auto auto 1fr;
   grid-template-areas: "cover" "meta" "lyrics";
   gap: 3cqh;
-  padding: 9% 9% 10%;
+  padding: 10% 10% 11%;
   justify-items: center;
   text-align: center;
 }
@@ -357,8 +372,8 @@ kbd {
 
 /* HUD */
 .hud {
-  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
-  z-index: 10; display: flex; align-items: center; gap: .35rem;
+  position: relative; z-index: 10; justify-self: center;
+  display: flex; align-items: center; gap: .35rem;
   padding: .35rem; border-radius: 12px;
   background: rgba(18,18,22,.78); border: 1px solid rgba(255,255,255,.1);
   backdrop-filter: blur(12px);

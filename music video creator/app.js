@@ -307,13 +307,19 @@ function decodeLyrics(file) {
 }
 
 /* Landscape layout follows the actual width of the loaded lyrics: short lines
-   get a narrower lyric column so the whole composition stays balanced. */
+   get a narrower lyric column so the whole composition stays balanced.
+   Column sizes are in cqw of the stage, so they must fit inside the padded
+   content box: 100 - 10% padding x 2 = 80cqw, minus a 4cqw grid gap. */
+const LANDSCAPE_CONTENT_W = 80;
+const LANDSCAPE_GAP = 4;
+
 function adjustLandscapeLayout() {
   if (state.orientation !== 'landscape') return;
   const stageW = els.stage.clientWidth;
   if (!stageW) return;
 
-  let lyricCol = 47; // default split, also used when there are no lyrics
+  const usable = LANDSCAPE_CONTENT_W - LANDSCAPE_GAP;
+  let lyricCol = 46; // default split, also used when there are no lyrics
   if (state.lrc.length && lines.length) {
     const cs = getComputedStyle(lines[0]);
     const ctx = document.createElement('canvas').getContext('2d');
@@ -321,9 +327,9 @@ function adjustLandscapeLayout() {
     let maxW = 0;
     for (const item of state.lrc) maxW = Math.max(maxW, ctx.measureText(item.text).width);
     lyricCol = (maxW * 1.42) / stageW * 100; // active line is scaled + breathing room
-    lyricCol = Math.max(36, Math.min(58, lyricCol));
+    lyricCol = Math.max(34, Math.min(54, lyricCol));
   }
-  const coverCol = Math.max(22, Math.min(33, 80 - lyricCol));
+  const coverCol = Math.max(18, usable - lyricCol);
   els.lyricsBox.classList.toggle('is-compact', lyricCol <= 44 && state.lrc.length > 0);
   els.stage.style.setProperty('--lyric-col', `${lyricCol.toFixed(1)}cqw`);
   els.stage.style.setProperty('--cover-col', `${coverCol.toFixed(1)}cqw`);
