@@ -280,7 +280,8 @@ kbd {
   grid-template-rows: auto auto 1fr;
   grid-template-areas: "cover" "meta" "lyrics";
   gap: 3cqh;
-  padding: 10% 10% 11%;
+  /* top safe area is 15% of the stage *height* (cqh), not of its width */
+  padding: 15cqh 10% 11%;
   justify-items: center;
   text-align: center;
 }
@@ -394,6 +395,39 @@ kbd {
   background: rgba(255,255,255,.08);
 }
 .hud__state svg { width: 14px; height: 14px; fill: #d7d9e0; }
+
+/* MP4 synthesis progress */
+.render-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  display: grid; place-items: center;
+  background: rgba(0,0,0,.82); backdrop-filter: blur(8px);
+}
+.render-overlay[hidden] { display: none; }
+.render-card {
+  width: min(90vw, 420px); padding: 1.6rem 1.7rem;
+  border: 1px solid var(--line); border-radius: 18px;
+  background: linear-gradient(180deg, rgba(32,32,40,.98), rgba(18,18,24,.98));
+  box-shadow: 0 24px 70px rgba(0,0,0,.7);
+}
+.render-card__title { font-size: 1.1rem; font-weight: 700; }
+.render-card__sub { margin: .4rem 0 1.2rem; font-size: .82rem; color: var(--dim); min-height: 1.3em; }
+.render-bar { height: 6px; border-radius: 99px; overflow: hidden; background: rgba(255,255,255,.1); }
+.render-bar__fill {
+  width: 0; height: 100%; border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width .18s ease;
+}
+.render-card__row {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: .9rem; font-size: .8rem; color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.render-card__row button {
+  border: 1px solid var(--line); background: transparent; color: var(--dim);
+  padding: .45rem .8rem; border-radius: 9px; font-size: .78rem;
+}
+.render-card__row button:hover { color: #fff; border-color: var(--accent); }
+.render-card__row button:disabled { opacity: .5; cursor: default; }
 
 /* toast */
 .toast {

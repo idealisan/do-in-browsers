@@ -52,7 +52,7 @@ const PLACEHOLDER = { title: '歌曲名称', artist: '歌手', album: '专辑名
 
 const state = {
   title: '', artist: '', album: '',
-  coverUrl: null, audioUrl: null,
+  coverUrl: null, audioUrl: null, audioFile: null,
   lrc: [], orientation: 'landscape',
 };
 
@@ -526,6 +526,7 @@ function pickCover(f) {
 
 function pickAudio(f) {
   if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
+  state.audioFile = f;
   state.audioUrl = URL.createObjectURL(f);
   els.audio.src = state.audioUrl;
   els.audio.load();
@@ -674,6 +675,10 @@ els.playerView.addEventListener('mousemove', showHud);
    view switching + player interactions
    ========================================================= */
 function switchView(name) {
+  if (typeof exporting !== 'undefined' && exporting && name !== 'player') {
+    toast('正在合成 MP4，等完成后再返回编辑，或按 Esc 取消');
+    return;
+  }
   const toPlayer = name === 'player';
   els.setupView.classList.toggle('active', !toPlayer);
   els.playerView.classList.toggle('active', toPlayer);
@@ -721,14 +726,22 @@ $$('.hud button').forEach((btn) => {
     if (action === 'edit') switchView('setup');
     else if (action === 'orient') setOrientation(state.orientation === 'landscape' ? 'portrait' : 'landscape');
     else if (action === 'fullscreen') toggleFullscreen();
+    else if (action === 'export') exportMp4();
   });
 });
 
 document.addEventListener('keydown', (e) => {
+  if (typeof exporting !== 'undefined' && exporting) {
+    if (e.key === 'Escape') { e.preventDefault(); cancelExport(); }
+    return;
+  }
   const tag = document.activeElement && document.activeElement.tagName;
   if (tag === 'INPUT') return;
   if (!els.playerView.classList.contains('active')) return;
-  if (e.key === 'Escape') {
+  if (e.key === 'a' || e.key === 'A') {
+    e.preventDefault();
+    exportMp4();
+  } else if (e.key === 'Escape') {
     e.preventDefault();
     if (document.fullscreenElement) return; // let the browser exit fullscreen first
     switchView('setup');
