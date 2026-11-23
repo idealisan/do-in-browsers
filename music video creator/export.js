@@ -72,8 +72,9 @@ function wrapText(ctx, text, maxWidth) {
 function makeLayout(w, h) {
   const portrait = state.orientation === 'portrait';
   const padX = w * .10;
-  const lineH = portrait ? w * .081 + h * .0338 : w * .045 + h * .00605;
-  const linePad = portrait ? h * .013 : h * .0055;
+  // portrait: 1.5em line-height + .25em padding on each side => 1em visual gap
+  const lineH = portrait ? w * .081 : w * .045;
+  const linePad = portrait ? w * .0135 : h * .0055;
   const lyricFont = portrait ? w * .054 : w * .03;
 
   if (portrait) {
@@ -81,16 +82,16 @@ function makeLayout(w, h) {
     const contentW = w - 2 * padX;
     const gap = h * .03;
     const coverSize = contentW * .62;
-    const titleSize = w * .064, artistSize = w * .04, albumSize = w * .032;
-    const metaH = titleSize * 1.2 + h * .01 + artistSize * 1.2 + h * .006 + albumSize * 1.2;
+    const titleSize = w * .064, subSize = w * .04;
+    const metaH = titleSize * 1.2 + h * .01 + subSize * 1.2;
     const metaY = padTop + coverSize + gap;
     const lyricY = metaY + metaH + gap;
     return {
       portrait: true, lyricFont, lineH, linePad,
       centered: true,
       cover: { x: (w - coverSize) / 2, y: padTop, size: coverSize, radius: w * .014, plus: w * .10, small: w * .032 },
-      meta: { x: padX, y: metaY, w: contentW, title: titleSize, artist: artistSize, album: albumSize,
-              artistGap: h * .01, albumGap: h * .006 },
+      meta: { x: padX, y: metaY, w: contentW, title: titleSize, artist: subSize,
+              artistGap: h * .01 },
       lyrics: { x: padX, y: lyricY, w: contentW, h: Math.max(1, h - padBottom - lyricY), ph: w * .034 },
     };
   }
@@ -102,8 +103,8 @@ function makeLayout(w, h) {
   const coverCq = parseFloat(els.stage.style.getPropertyValue('--cover-col')) || 30;
   const lyricW = w * lyricCq / 100;
   const coverColW = w * coverCq / 100;
-  const titleSize = w * .034, artistSize = w * .021, albumSize = w * .017;
-  const metaH = titleSize * 1.2 + h * .007 + artistSize * 1.2 + h * .005 + albumSize * 1.2;
+  const titleSize = w * .034, subSize = w * .021;
+  const metaH = titleSize * 1.2 + h * .007 + subSize * 1.2;
   const coverRowH = contentH - gapY - metaH;
   const coverSize = Math.min(coverColW, coverRowH);
   return {
@@ -111,8 +112,8 @@ function makeLayout(w, h) {
     centered: els.lyricsBox.classList.contains('is-compact'),
     cover: { x: padX + (coverColW - coverSize) / 2, y: padY + Math.max(0, (coverRowH - coverSize) / 2),
              size: coverSize, radius: w * .014, plus: w * .05, small: w * .017 },
-    meta: { x: padX, y: padY + coverRowH + gapY, w: coverColW, title: titleSize, artist: artistSize,
-            album: albumSize, artistGap: h * .007, albumGap: h * .005 },
+    meta: { x: padX, y: padY + coverRowH + gapY, w: coverColW, title: titleSize, artist: subSize,
+            artistGap: h * .007 },
     lyrics: { x: padX + coverColW + gapX, y: padY, w: lyricW, h: contentH, ph: w * .02 },
   };
 }
@@ -214,10 +215,12 @@ function drawCover(ctx, l, coverImg) {
 
 function drawMeta(ctx, l) {
   const m = l.meta;
+  const sub = state.album
+    ? `${state.artist || PLACEHOLDER.artist} - ${state.album}`
+    : (state.artist || PLACEHOLDER.artist);
   const rows = [
     { text: state.title || PLACEHOLDER.title, size: m.title, color: '#fff', weight: 650, gapAfter: m.artistGap },
-    { text: state.artist || PLACEHOLDER.artist, size: m.artist, color: 'rgba(255,255,255,.72)', weight: 400, gapAfter: m.albumGap },
-    { text: state.album || PLACEHOLDER.album, size: m.album, color: 'rgba(255,255,255,.72)', weight: 400, gapAfter: 0 },
+    { text: sub, size: m.artist, color: 'rgba(255,255,255,.72)', weight: 400, gapAfter: 0 },
   ];
   ctx.textBaseline = 'top';
   ctx.textAlign = l.portrait ? 'center' : 'left';

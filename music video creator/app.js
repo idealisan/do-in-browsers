@@ -38,6 +38,7 @@ const els = {
   displayTitle: $('#displayTitle'),
   displayArtist: $('#displayArtist'),
   displayAlbum: $('#displayAlbum'),
+  metaSep: $('#metaSep'),
   lyricsBox: $('#lyricsBox'),
   lyricsTrack: $('#lyricsTrack'),
   lyricsPh: $('#lyricsPh'),
@@ -329,7 +330,19 @@ function adjustLandscapeLayout() {
     lyricCol = (maxW * 1.42) / stageW * 100; // active line is scaled + breathing room
     lyricCol = Math.max(34, Math.min(54, lyricCol));
   }
-  const coverCol = Math.max(18, usable - lyricCol);
+  let coverCol = Math.max(18, usable - lyricCol);
+
+  /* The cover is a square (width: 100%; aspect-ratio: 1/1). Its column must
+     never be wider than the "cover" grid row, otherwise max-height would
+     squash it into a rectangle. Clamp the column to the row height. */
+  const stageH = els.stage.clientHeight;
+  const meta = els.stage.querySelector('.meta');
+  const contentH = stageH - 2 * stageW * .09;      // .stage__content padding: 9% 10%
+  const rowGap = stageH * .02;                     // gap: 2cqh 4cqw
+  const rowH = contentH - rowGap - (meta ? meta.offsetHeight : 0);
+  if (stageH && rowH > 0) coverCol = Math.min(coverCol, rowH / stageW * 100);
+  coverCol = Math.max(12, coverCol);
+
   els.lyricsBox.classList.toggle('is-compact', lyricCol <= 44 && state.lrc.length > 0);
   els.stage.style.setProperty('--lyric-col', `${lyricCol.toFixed(1)}cqw`);
   els.stage.style.setProperty('--cover-col', `${coverCol.toFixed(1)}cqw`);
@@ -416,6 +429,9 @@ function renderText(field) {
   const el = TEXT_DISPLAY[field];
   el.textContent = value || PLACEHOLDER[field];
   el.classList.toggle('is-placeholder', !value);
+  // no album -> no dangling dash on the shared artist/album line
+  els.metaSep.hidden = !state.album;
+  els.displayAlbum.hidden = !state.album;
 }
 
 function setText(field, value) {

@@ -323,11 +323,14 @@ kbd {
   font-size: 3.4cqw; font-weight: 650; line-height: 1.2; letter-spacing: -.01em;
   color: #fff; word-break: break-word;
 }
-.meta__artist { font-size: 2.1cqw; color: rgba(255,255,255,.72); margin-top: .7cqh; }
-.meta__album { font-size: 1.7cqw; color: rgba(255,255,255,.72); margin-top: .5cqh; }
+/* artist and album share one line, separated by a dash */
+.meta__sub { font-size: 2.1cqw; color: rgba(255,255,255,.72); margin-top: .7cqh; }
+.meta__artist, .meta__album { display: inline-block; vertical-align: baseline; }
+.meta__sep { color: rgba(255,255,255,.45); padding-inline: .15em; }
+.meta__sep[hidden], .meta__album[hidden] { display: none; }
 .stage--portrait .meta__title { font-size: 6.4cqw; }
-.stage--portrait .meta__artist { font-size: 4cqw; margin-top: 1cqh; }
-.stage--portrait .meta__album { font-size: 3.2cqw; margin-top: .6cqh; }
+.stage--portrait .meta__sub { font-size: 4cqw; margin-top: 1cqh; }
+.meta__artist .inline-input, .meta__album .inline-input { width: auto; min-width: 6em; }
 .inline-input {
   width: 100%; background: rgba(0,0,0,.5);
   border: 1px solid var(--accent); padding: .1em .25em;
@@ -359,7 +362,9 @@ kbd {
 .lyric-line:hover { color: rgba(255,255,255,.6); }
 /* short lines: centre them inside the column so the frame stays balanced */
 .lyrics.is-compact .lyric-line { text-align: center; transform-origin: center center; }
-.stage--portrait .lyric-line { font-size: 5.4cqw; padding: 1.3cqh 0; text-align: center; transform-origin: center; }
+/* visual gap between two lines = (1.5em line-height - 1em glyph) + 2 × .25em
+   padding = exactly one character height */
+.stage--portrait .lyric-line { font-size: 5.4cqw; padding: .25em 0; text-align: center; transform-origin: center; }
 .stage--portrait .lyric-line.active { transform: scale(1.03); }
 .lyrics__ph {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
