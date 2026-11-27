@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="搜索并下载 QQ 音乐、酷狗音乐、网易云音乐与 Lrclib 的歌词，导出 LRC、SRT、ASS。" />
+    <meta name="theme-color" content="#0b0f19" />
+    <title>歌词搜索与下载 · Lyrics Fetch</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="ambient" aria-hidden="true"></div>
+    <div class="page">
+      <header class="hero">
+        <div class="brand"><span class="brand-mark">♪</span><span>Lyrics Fetch</span></div>
+        <h1>歌词搜索与下载</h1>
+        <p>搜索 QQ 音乐、酷狗音乐、网易云音乐与 Lrclib 的歌词，预览后导出逐字 / 逐行 LRC、SRT、ASS 或 TXT。</p>
+      </header>
+
+      <main>
+        <section class="search-panel" aria-label="歌词搜索">
+          <form id="search-form" class="search-form">
+            <div class="input-wrap">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 21l-4.35-4.35m2.35-7.65a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" /></svg>
+              <input id="keyword" type="search" placeholder="输入歌曲名、歌手或关键词…" autocomplete="off" maxlength="100" required />
+            </div>
+            <button id="search-button" class="button primary" type="submit">搜索歌词</button>
+          </form>
+          <div class="controls">
+            <div id="source-tabs" class="source-tabs" role="group" aria-label="选择歌词来源"></div>
+            <div class="examples">试试：<button type="button" data-example="稻香">稻香</button><button type="button" data-example="晴天">晴天</button><button type="button" data-example="周杰伦">周杰伦</button></div>
+          </div>
+          <div id="error-banners" class="error-banners" aria-live="polite"></div>
+        </section>
+
+        <section id="results-section" class="section hidden" aria-label="搜索结果">
+          <div class="section-head">
+            <h2>搜索结果 <span id="result-count" class="count"></span></h2>
+            <div id="pager" class="pager"></div>
+          </div>
+          <div id="results" class="results"></div>
+        </section>
+
+        <section id="detail-section" class="section hidden" aria-label="歌词预览与下载">
+          <div class="detail-head">
+            <div>
+              <div class="eyebrow">歌词预览</div>
+              <h2 id="detail-title"></h2>
+              <p id="detail-meta" class="detail-meta"></p>
+            </div>
+            <button id="close-detail" class="icon-button" type="button" title="关闭预览" aria-label="关闭预览">×</button>
+          </div>
+          <div class="detail-grid">
+            <div class="card preview-card">
+              <div class="preview-toolbar">
+                <span id="kind-badge" class="badge"></span>
+                <label class="check"><input id="include-trans" type="checkbox" /> 译文</label>
+                <label class="check"><input id="include-roma" type="checkbox" /> 罗马音</label>
+              </div>
+              <div id="preview-lines" class="preview-lines"></div>
+              <p id="lyric-note" class="hint"></p>
+            </div>
+            <div class="card export-card">
+              <label class="field-label">导出格式</label>
+              <div id="format-options" class="format-options" role="group" aria-label="导出格式"></div>
+              <label class="field-label" for="preview-text">文件内容</label>
+              <textarea id="preview-text" readonly spellcheck="false" placeholder="选择歌曲后在这里预览导出内容"></textarea>
+              <div class="actions">
+                <button id="copy-button" class="button ghost" type="button">复制歌词</button>
+                <button id="download-button" class="button primary" type="button">下载歌词</button>
+              </div>
+              <p id="export-filename" class="hint"></p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer>
+        <span>歌词版权归原作者及平台所有，请仅用于个人学习与备份。</span>
+        <span>Powered by Cloudflare Workers</span>
+      </footer>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
