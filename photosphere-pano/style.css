@@ -39,7 +39,14 @@ html, body {
   padding: 10px 16px;
   background: linear-gradient(#0009, transparent);
 }
-.hud-row { display: flex; justify-content: space-between; font-size: 14px; }
+.hud-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.hud-button {
+  width: auto;
+  min-height: 38px;
+  padding: 6px 14px;
+  font-size: 16px;
+  background: #1d2740cc;
+}
 .status { color: var(--text); font-weight: 600; }
 .progress-text { color: var(--accent); font-weight: 700; }
 .progress-track {

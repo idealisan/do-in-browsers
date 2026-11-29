@@ -14,6 +14,19 @@ export class Camera {
         if (this.onLog)
             this.onLog(message);
     }
+    /** getUserMedia is what actually triggers iOS camera permission. */
+    async requestPermission() {
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false,
+        });
+        this.stop();
+        this.stream = stream;
+        this.track = stream.getVideoTracks()[0] ?? null;
+        this.video.srcObject = stream;
+        await this.video.play();
+        return stream;
+    }
     async enumerate() {
         if (!navigator.mediaDevices?.enumerateDevices)
             return this.devices;

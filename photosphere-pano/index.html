@@ -20,6 +20,7 @@
     <div class="hud-row">
       <span class="status" id="status">准备</span>
       <span class="progress-text" id="progressText">0%</span>
+      <button id="btnSetup" class="hud-button">设置</button>
     </div>
     <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
   </div>
@@ -45,6 +46,7 @@
       <label class="field-label" for="cameraSelect">摄像头</label>
       <select id="cameraSelect"><option value="">（未枚举）</option></select>
       <div class="actions">
+        <button id="btnCameraPermission" class="primary">启用摄像头权限</button>
         <button id="btnEnumerate">枚举摄像头</button>
         <button id="btnUltraWide">选超广角</button>
         <button id="btnCamera">连接摄像头</button>

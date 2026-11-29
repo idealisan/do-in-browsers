@@ -30,6 +30,7 @@ const ui = {
   resultList: el<HTMLElement>('resultList'),
   debugLog: el<HTMLElement>('debugLog'),
   cameraSelect: el<HTMLSelectElement>('cameraSelect'),
+  btnCameraPermission: el<HTMLButtonElement>('btnCameraPermission'),
   btnEnumerate: el<HTMLButtonElement>('btnEnumerate'),
   btnUltraWide: el<HTMLButtonElement>('btnUltraWide'),
   btnCamera: el<HTMLButtonElement>('btnCamera'),
@@ -41,6 +42,7 @@ const ui = {
   btnPause: el<HTMLButtonElement>('btnPause'),
   btnResume: el<HTMLButtonElement>('btnResume'),
   btnCancel: el<HTMLButtonElement>('btnCancel'),
+  btnSetup: el<HTMLButtonElement>('btnSetup'),
   btnCopyDebug: el<HTMLButtonElement>('btnCopyDebug'),
   btnExport: el<HTMLButtonElement>('btnExport'),
   btnRestart: el<HTMLButtonElement>('btnRestart'),
@@ -293,9 +295,22 @@ async function openSelectedCamera(): Promise<void> {
   log('摄像头已连接');
 }
 
-ui.btnEnumerate.addEventListener('click', async () => {
+async function grantCameraAndEnumerate(): Promise<void> {
+  try {
+    await camera.requestPermission();
+    log('摄像头权限已取得');
+  } catch (error) {
+    log(`摄像头权限失败：${(error as Error).message}`);
+  }
   await populateCameras();
   log(`枚举到 ${camera.devices.length} 个摄像头`);
+}
+
+ui.btnCameraPermission.addEventListener('click', grantCameraAndEnumerate);
+ui.btnEnumerate.addEventListener('click', grantCameraAndEnumerate);
+ui.btnSetup.addEventListener('click', () => {
+  if (mode === 'capturing') setMode('paused');
+  ui.setup.classList.remove('hidden');
 });
 ui.btnUltraWide.addEventListener('click', async () => {
   await populateCameras();
