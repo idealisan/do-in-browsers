@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PhotoSphere">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon.png">
+  <link rel="stylesheet" href="./style.css">
+  <title>PhotoSphere Capture · 摄像头探测</title>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>PhotoSphere Capture</h1>
+      <p class="sub">球形全景采集 · 第一版：摸清 iPhone Safari 暴露的摄像头</p>
+    </div>
+    <span class="badge" id="standaloneBadge">网页模式</span>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>运行环境</h2>
+      <div class="badges" id="envBadges"></div>
+      <p class="hint">iPhone 上必须通过 HTTPS 访问（localhost 除外），否则 Safari 不会开放 <code>getUserMedia</code>。</p>
+    </section>
+
+    <section class="card">
+      <h2>摄像头</h2>
+      <div class="actions">
+        <button id="btnProbe" class="primary">请求权限并枚举</button>
+        <button id="btnRefresh">仅刷新列表</button>
+        <button id="btnStop" class="danger">停止预览</button>
+      </div>
+      <label class="field-label" for="cameraSelect">选择摄像头</label>
+      <select id="cameraSelect">
+        <option value="">（尚未枚举）</option>
+      </select>
+      <p class="hint">iOS 在授权前会把设备名隐藏成 "Camera 1 / Camera 2"，授权后重新枚举才会显示真实名称。</p>
+    </section>
+
+    <section class="card">
+      <h2>实时预览</h2>
+      <div class="preview-wrap">
+        <video id="preview" autoplay playsinline muted></video>
+        <div class="preview-placeholder" id="previewPlaceholder">选择摄像头后在这里预览</div>
+      </div>
+      <div class="kv" id="trackInfo"></div>
+    </section>
+
+    <section class="card">
+      <h2>枚举结果</h2>
+      <div id="deviceList" class="device-list"></div>
+      <details>
+        <summary>原始 JSON</summary>
+        <pre id="rawJson"></pre>
+      </details>
+    </section>
+
+    <section class="card">
+      <h2>日志</h2>
+      <div id="log" class="log"></div>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>
