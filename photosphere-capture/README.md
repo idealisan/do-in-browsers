@@ -4,6 +4,17 @@
 
 **当前是第一版（设备探测）**：不做拍摄与拼接，只做一件事——搞清楚 iPhone Safari 到底暴露了哪些摄像头，并把它们列在下拉框里、能选一个做实时预览。
 
+## GitHub Pages 部署
+
+在仓库 `idealisan/do-in-browsers` 的 **Settings → Pages** 中：
+
+- Source: **Deploy from a branch**
+- Branch: **main**
+- Folder: **`/photosphere-capture`**
+
+保存后访问：`https://idealisan.github.io/do-in-browsers/`（HTTPS，可直接给 iPhone 用）。
+目录里的 `.nojekyll` 用于关闭 Jekyll 处理，`manifest.webmanifest` / `sw.js` 会被原样发布。
+
 ## 运行
 
 摄像头 API 需要安全上下文：
