@@ -1,6 +1,18 @@
 import type { TargetNode } from './types.js';
 import { normalizeDegrees } from './sensors.js';
 
+/** Great-circle angle between two spherical directions, in degrees. */
+export function angularDistance(
+  yawA: number, pitchA: number, yawB: number, pitchB: number
+): number {
+  const a = pitchA * Math.PI / 180;
+  const b = pitchB * Math.PI / 180;
+  const delta = normalizeDegrees(yawB - yawA) * Math.PI / 180;
+  const dot = Math.cos(a) * Math.cos(b) * Math.cos(delta) + Math.sin(a) * Math.sin(b);
+  const clamped = Math.max(-1, Math.min(1, dot));
+  return Math.acos(clamped) * 180 / Math.PI;
+}
+
 export interface ProjectedNode {
   x: number;
   y: number;
@@ -15,21 +27,41 @@ export class Planner {
   readonly hFov: number;
   readonly vFov: number;
 
-  constructor(hFov = 100, vFov = 74, overlap = 0.32) {
+  // Effective FOV after iPhone ultra-wide lens correction: ~100° x 85°
+  // (nominal is 108° x 92°, diagonal 120°). ~40% overlap gives 60° x 45°
+  // steps, i.e. 6 columns x 4 rows plus the two poles = 26 shots.
+  constructor(hFov = 100, vFov = 85, overlap = 0.4) {
     this.hFov = hFov;
     this.vFov = vFov;
-    const yawStep = Math.round(hFov * (1 - overlap));
-    const pitchStep = Math.round(vFov * (1 - overlap));
-    let index = 0;
 
-    // Poles first: zenith and nadir guarantee full 180° vertical coverage.
-    this.nodes.push({ index: index++, yaw: 0, pitch: 90, captured: false });
-    this.nodes.push({ index: index++, yaw: 0, pitch: -90, captured: false });
+    // Choose counts that divide 360/180 evenly. A fixed degree step leaves a
+    // short remainder near the poles: with 50° rows the last row lands at 85°,
+    // only 5° from the zenith node, producing two almost overlapping dots.
+    const yawColumns = Math.max(3, Math.round(360 / (hFov * (1 - overlap))));
+    const pitchRows = Math.max(2, Math.round(180 / (vFov * (1 - overlap))));
+    const yawStep = 360 / yawColumns;
+    const pitchStep = 180 / pitchRows;
+    const minSeparation = 18;
 
-    for (let pitch = -90 + pitchStep / 2; pitch < 90; pitch += pitchStep) {
-      for (let yaw = 0; yaw < 360; yaw += yawStep) {
-        this.nodes.push({ index: index++, yaw, pitch, captured: false });
+    const candidates: Array<{ yaw: number; pitch: number }> = [
+      { yaw: 0, pitch: 90 },
+      { yaw: 0, pitch: -90 },
+    ];
+    for (let row = 0; row < pitchRows; row += 1) {
+      const pitch = -90 + pitchStep / 2 + row * pitchStep;
+      for (let column = 0; column < yawColumns; column += 1) {
+        candidates.push({ yaw: column * yawStep, pitch });
       }
+    }
+
+    // Safety net: never keep two targets closer than the minimum angle.
+    let index = 0;
+    for (const candidate of candidates) {
+      const tooClose = this.nodes.some((node) =>
+        angularDistance(node.yaw, node.pitch, candidate.yaw, candidate.pitch) < minSeparation
+      );
+      if (tooClose) continue;
+      this.nodes.push({ index: index++, yaw: candidate.yaw, pitch: candidate.pitch, captured: false });
     }
   }
 

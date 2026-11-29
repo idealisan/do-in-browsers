@@ -2,10 +2,12 @@
   "name": "photosphere-pano",
   "version": "0.2.0",
   "private": true,
+  "type": "module",
   "description": "iPhone PWA spherical panorama capture app",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "check:dom": "node scripts/check-dom.mjs",
+    "check:planner": "node scripts/check-planner.mjs",
     "watch": "tsc -p tsconfig.json --watch"
   },
   "devDependencies": {
