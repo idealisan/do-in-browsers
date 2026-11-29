@@ -1,6 +1,6 @@
 import { Camera } from './camera.js';
 import { Planner } from './planner.js';
-import { SensorTracker, clamp, normalizeDegrees } from './sensors.js';
+import { SensorTracker, normalizeDegrees } from './sensors.js';
 import { Storage } from './storage.js';
 function el(id) {
     const node = document.getElementById(id);
@@ -43,6 +43,10 @@ let stableSince = 0;
 let lastCaptureAt = 0;
 let flashUntil = 0;
 let captureFailures = 0;
+let phase = 'waitingSensor';
+let lastShotHeading = 0;
+let lastShotPitch = 0;
+let hasShot = false;
 function newSession() {
     return {
         id: `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -85,26 +89,53 @@ function resizeCanvas() {
     }
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
-function alignment() {
-    if (!target)
-        return { yaw: 999, pitch: 999, ok: false };
-    const yaw = Math.abs(normalizeDegrees(target.yaw - sensors.attitude.heading));
-    const pitch = Math.abs(target.pitch - sensors.pitch());
-    return { yaw, pitch, ok: yaw <= 12 && pitch <= 12 };
+function sensorFresh() {
+    return sensors.listening && Date.now() - sensors.attitude.timestamp < 1200;
+}
+// Any preset node can be photographed; the user may skip to a non-adjacent one.
+function alignedNode() {
+    if (!sensorFresh())
+        return null;
+    const heading = sensors.attitude.heading;
+    const pitch = sensors.pitch();
+    let best = null;
+    let bestError = Number.POSITIVE_INFINITY;
+    for (const node of planner.nodes) {
+        if (node.captured)
+            continue;
+        const yaw = Math.abs(normalizeDegrees(node.yaw - heading));
+        const vertical = Math.abs(node.pitch - pitch);
+        if (yaw <= 12 && vertical <= 12) {
+            const error = Math.hypot(yaw, vertical);
+            if (error < bestError) {
+                bestError = error;
+                best = node;
+            }
+        }
+    }
+    return best;
 }
 function draw() {
     resizeCanvas();
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     context.clearRect(0, 0, width, height);
-    if (target && mode === 'capturing') {
-        const projected = planner.project(target, sensors.attitude.heading, sensors.pitch(), width, height);
-        const x = clamp(projected.x, 54, width - 54);
-        const y = clamp(projected.y, 54, height - 54);
-        context.beginPath();
-        context.arc(x, y, 44, 0, Math.PI * 2);
-        context.fillStyle = alignment().ok ? '#3ddc84' : '#f5a623';
-        context.fill();
+    if (mode === 'capturing' && sensorFresh()) {
+        const heading = sensors.attitude.heading;
+        const pitch = sensors.pitch();
+        const aligned = alignedNode();
+        for (const node of planner.nodes) {
+            if (node.captured)
+                continue;
+            const projected = planner.project(node, heading, pitch, width, height);
+            if (!projected.visible)
+                continue;
+            const isAligned = node === aligned;
+            context.beginPath();
+            context.arc(projected.x, projected.y, isAligned ? 44 : 18, 0, Math.PI * 2);
+            context.fillStyle = isAligned ? '#3ddc84' : '#f5a623';
+            context.fill();
+        }
     }
     if (Date.now() < flashUntil) {
         context.fillStyle = 'rgba(255,255,255,0.55)';
@@ -128,10 +159,15 @@ function chooseTarget() {
         stableSince = 0;
     }
 }
-async function captureCurrentTarget() {
-    if (!target)
+async function captureNode(node) {
+    if (phase === 'capturing' || node.captured)
         return;
-    const node = target;
+    // Lock immediately, before the async photo call, so no other frame can
+    // trigger a second shot while this one is still being taken.
+    phase = 'capturing';
+    target = null;
+    stableSince = 0;
+    ui.hint.textContent = '拍摄中…';
     try {
         const photo = await camera.takePhoto();
         const settings = camera.settings();
@@ -151,9 +187,11 @@ async function captureCurrentTarget() {
         await storage.saveSession(session);
         flashUntil = Date.now() + 160;
         lastCaptureAt = Date.now();
-        stableSince = 0;
         captureFailures = 0;
-        target = null;
+        hasShot = true;
+        lastShotHeading = sensors.attitude.heading;
+        lastShotPitch = sensors.pitch();
+        phase = 'waitingMove';
         log(`拍摄 ${node.index + 1}/${planner.total}：${photo.width}×${photo.height}`);
         updateProgress();
         if (planner.capturedCount >= planner.total)
@@ -163,6 +201,7 @@ async function captureCurrentTarget() {
         captureFailures += 1;
         lastCaptureAt = Date.now();
         stableSince = 0;
+        phase = 'waitingMove';
         log(`拍照失败：${errorMessage(error)}`);
         if (captureFailures >= 3) {
             setMode('paused');
@@ -170,29 +209,60 @@ async function captureCurrentTarget() {
         }
     }
 }
+function movedEnough() {
+    if (!hasShot)
+        return true;
+    const yaw = Math.abs(normalizeDegrees(sensors.attitude.heading - lastShotHeading));
+    const pitch = Math.abs(sensors.pitch() - lastShotPitch);
+    return Math.hypot(yaw, pitch) >= 25;
+}
 function checkAutoCapture(now) {
     if (mode !== 'capturing')
         return;
-    if (now - lastCaptureAt < 700)
+    if (!sensorFresh()) {
+        phase = 'waitingSensor';
+        ui.hint.textContent = '正在读取方向…';
         return;
-    if (!target)
+    }
+    if (phase === 'waitingSensor') {
+        phase = hasShot ? 'waitingMove' : 'seeking';
         chooseTarget();
-    if (!target)
         return;
-    const yawError = Math.abs(normalizeDegrees(target.yaw - sensors.attitude.heading));
-    const pitchError = Math.abs(target.pitch - sensors.pitch());
-    const stable = sensors.rotationMagnitude() < 25;
-    ui.hint.textContent = describeDirection(target);
-    if (yawError <= 12 && pitchError <= 12 && stable) {
-        if (stableSince === 0)
-            stableSince = now;
-        if (now - stableSince >= 600) {
-            void captureCurrentTarget();
+    }
+    if (phase === 'capturing') {
+        ui.hint.textContent = '拍摄中…';
+        return;
+    }
+    if (phase === 'waitingMove') {
+        if (!movedEnough()) {
+            stableSince = 0;
+            ui.hint.textContent = '请转向下一个黄色圆点';
+            return;
         }
-    }
-    else {
+        phase = 'seeking';
+        chooseTarget();
         stableSince = 0;
+        return;
     }
+    if (now - lastCaptureAt < 500)
+        return;
+    const node = alignedNode();
+    if (!node) {
+        stableSince = 0;
+        ui.hint.textContent = target ? describeDirection(target) : '将相机对准黄色圆点';
+        return;
+    }
+    target = node;
+    const speed = sensors.rotationMagnitude();
+    ui.hint.textContent = speed < 25 ? '保持稳定…' : '请放慢速度';
+    if (speed >= 25) {
+        stableSince = 0;
+        return;
+    }
+    if (stableSince === 0)
+        stableSince = now;
+    if (now - stableSince >= 600)
+        void captureNode(node);
 }
 function loop() {
     draw();
@@ -216,6 +286,7 @@ function debugInfo() {
         `secure: ${window.isSecureContext}`,
         `viewport: ${innerWidth}x${innerHeight} dpr=${devicePixelRatio}`,
         `session: ${JSON.stringify(session)}`,
+        `phase: ${phase}, target: ${target?.index ?? 'none'}`,
         `camera devices: ${JSON.stringify(camera.devices)}`,
         `camera settings: ${JSON.stringify(camera.settings())}`,
         `camera capabilities: ${JSON.stringify(camera.capabilities())}`,
@@ -273,6 +344,9 @@ async function startAll() {
         stableSince = 0;
         lastCaptureAt = 0;
         captureFailures = 0;
+        phase = 'waitingSensor';
+        hasShot = false;
+        target = null;
         chooseTarget();
         log('开始拍摄');
     }
