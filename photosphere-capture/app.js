@@ -35,6 +35,7 @@ const el = {
   btnMotion: document.getElementById('btnMotion'),
   btnCopyDebug: document.getElementById('btnCopyDebug'),
   btnResolution: document.getElementById('btnResolution'),
+  btnUltraWide: document.getElementById('btnUltraWide'),
   resolutionProbe: document.getElementById('resolutionProbe'),
   sensorPermission: document.getElementById('sensorPermission'),
   sensorStatusBadge: document.getElementById('sensorStatusBadge'),
@@ -356,8 +357,11 @@ function showTrackInfo(settings, capabilities, constraints, video) {
   if (video.videoWidth && video.videoHeight) {
     el.resolutionBadge.textContent = `${video.videoWidth}×${video.videoHeight}`;
   }
+  const capMax = capabilities && capabilities.width && capabilities.height
+    ? `${capabilities.width.max} × ${capabilities.height.max}` : '(未提供)';
   const rows = [
     ['分辨率', `${video.videoWidth || '?'} × ${video.videoHeight || '?'}`],
+    ['能力上限', capMax],
     ['label', settings.label || '(隐藏)'],
     ['deviceId', settings.deviceId || '(未提供)'],
     ['groupId', settings.groupId || '(未提供)'],
@@ -391,10 +395,10 @@ const sensorData = {
 };
 
 const RESOLUTION_PRESETS = [
-  { name: '4K 16:9', width: { ideal: 3840 }, height: { ideal: 2160 }, aspectRatio: { ideal: 16 / 9 } },
-  { name: '1080p', width: { ideal: 1920 }, height: { ideal: 1080 }, aspectRatio: { ideal: 16 / 9 } },
-  { name: '720p', width: { ideal: 1280 }, height: { ideal: 720 }, aspectRatio: { ideal: 16 / 9 } },
-  { name: '默认', width: { ideal: 640 }, height: { ideal: 480 } },
+  { name: '4K', width: 3840, height: 2160 },
+  { name: '1080p', width: 1920, height: 1080 },
+  { name: '720p', width: 1280, height: 720 },
+  { name: '默认', width: 640, height: 480 },
 ];
 
 function fmtSensor(value, digits = 1) {
@@ -562,12 +566,26 @@ async function probeResolution() {
     ? navigator.mediaDevices.getSupportedConstraints() : {};
   log(`支持的约束：${Object.keys(supported).join(', ')}`);
 
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  const maxW = caps.width && caps.width.max;
+  const maxH = caps.height && caps.height.max;
+  if (maxW && maxH) {
+    log(`摄像头能力上限：${maxW}×${maxH}（${(maxW * maxH / 1e6).toFixed(1)} MP）`, 'ok');
+  }
+
+  // 关键：不要同时给 width/height 和 aspectRatio。iOS 会把 16:9 的 ideal
+  // 宽高比套到竖屏传感器上，结果得到 2160×3840，反而低于 4032×3024。
+  const presets = [];
+  if (maxW && maxH) {
+    presets.push({ name: '能力上限', width: maxW, height: maxH });
+  }
+  RESOLUTION_PRESETS.forEach((p) => presets.push(p));
+
   const results = [];
-  for (const preset of RESOLUTION_PRESETS) {
+  for (const preset of presets) {
     const constraints = {};
-    if (supported.width) constraints.width = preset.width;
-    if (supported.height) constraints.height = preset.height;
-    if (supported.aspectRatio && preset.aspectRatio) constraints.aspectRatio = preset.aspectRatio;
+    if (supported.width) constraints.width = { ideal: preset.width };
+    if (supported.height) constraints.height = { ideal: preset.height };
     try {
       if (track.applyConstraints && Object.keys(constraints).length > 0) {
         await track.applyConstraints(constraints);
@@ -589,6 +607,12 @@ async function probeResolution() {
   if (best) {
     el.resolutionProbe.textContent = `${best.name}: ${best.width}×${best.height}`;
     log(`最高可用分辨率：${best.width}×${best.height}（${best.name}）`, 'ok');
+    // 探测结束后把轨道留在最高档，后续抓帧直接用这个分辨率。
+    try {
+      await track.applyConstraints({ width: { ideal: best.width }, height: { ideal: best.height } });
+    } catch (err) {
+      log(`锁定最高分辨率失败：${err.name}`, 'error');
+    }
   } else {
     el.resolutionProbe.textContent = '探测失败';
   }
@@ -641,6 +665,20 @@ async function copyDebugInfo() {
   }
 }
 
+async function selectUltraWide() {
+  if (lastDevices.length === 0) await refreshDevices();
+  const preferred = findPreferredDevice(lastDevices);
+  if (!preferred) {
+    log('没有找到后置超广角相机', 'error');
+    return;
+  }
+  autoSelected = true;
+  el.cameraSelect.value = `device:${preferred.deviceId}`;
+  log(`切换到：${preferred.label}`, 'ok');
+  await openCamera(el.cameraSelect.value);
+}
+
+el.btnUltraWide.addEventListener('click', selectUltraWide);
 el.btnResolution.addEventListener('click', probeResolution);
 el.btnCopyDebug.addEventListener('click', copyDebugInfo);
 

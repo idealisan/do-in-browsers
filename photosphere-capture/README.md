@@ -35,7 +35,7 @@ iPhone Safari 添加到主屏幕后，会以 PWA 独立模式运行（`apple-mob
 - 选中后立即预览：`<video autoplay playsinline muted>`，并显示轨道的 `getSettings()` / `getCapabilities()` / 实际分辨率。
 - 原始 `enumerateDevices()` JSON 和带时间戳的日志。
 - 传感器面板：iOS 上分别用两个按钮申请 `DeviceOrientationEvent` / `DeviceMotionEvent` 权限（iOS 要求每次 `requestPermission()` 都在独立的用户手势里），再点"开始监听"，实时显示朝向角（`webkitCompassHeading` 优先，否则由 `alpha` 推算）、`alpha/beta/gamma`、旋转速率与加速度。
-- "探测最高分辨率"：逐级尝试 4K / 1080p / 720p 约束，记录实际拿到的 `videoWidth × videoHeight` 和轨道 `getSettings()`；WebKit 对宽高约束支持有限时会如实记录。
+- "探测最高分辨率"：先读 `getCapabilities()` 的真实上限（例如 4032×3024），再逐级申请并记录实际 `videoWidth × videoHeight`。注意不要同时给 `width/height` 和 `aspectRatio`，否则 iOS 会把 16:9 套到竖屏传感器上得到 2160×3840，反而低于能力上限。探测结束会把轨道留在最高档。
 - "一键复制全部调试信息"：把环境、设备列表、轨道能力、传感器状态与日志打包到剪贴板，方便直接在真机上反馈问题。
 
 ## 移动端 / PWA 注意点
