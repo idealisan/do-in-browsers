@@ -31,6 +31,12 @@ const el = {
   modeBadge: document.getElementById('modeBadge'),
   btnSensors: document.getElementById('btnSensors'),
   btnSensorsStop: document.getElementById('btnSensorsStop'),
+  btnOrientation: document.getElementById('btnOrientation'),
+  btnMotion: document.getElementById('btnMotion'),
+  btnCopyDebug: document.getElementById('btnCopyDebug'),
+  btnResolution: document.getElementById('btnResolution'),
+  resolutionProbe: document.getElementById('resolutionProbe'),
+  sensorPermission: document.getElementById('sensorPermission'),
   sensorStatusBadge: document.getElementById('sensorStatusBadge'),
   sHeading: document.getElementById('sHeading'),
   sAlpha: document.getElementById('sAlpha'),
@@ -293,7 +299,20 @@ async function openCamera(value) {
   }
   attempts.push({ name: 'video=true 兜底', constraints: { video: true, audio: false } });
 
-  for (const attempt of attempts) {
+  // Try high-resolution ideal constraints first, then the original attempts as
+  // fallbacks (WebKit may ignore or reject width/height constraints).
+  const hiRes = attempts.map((attempt) => {
+    const video = attempt.constraints.video;
+    const highVideo = (video && typeof video === 'object')
+      ? { ...video, width: { ideal: 3840 }, height: { ideal: 2160 } }
+      : { width: { ideal: 3840 }, height: { ideal: 2160 } };
+    return {
+      name: attempt.name + ' + 高分辨率',
+      constraints: { ...attempt.constraints, video: highVideo },
+    };
+  }).concat(attempts);
+
+  for (const attempt of hiRes) {
     try {
       log(`打开摄像头：${attempt.name} …`);
       const stream = await navigator.mediaDevices.getUserMedia(attempt.constraints);
@@ -368,7 +387,15 @@ let lastSensorLog = 0;
 const sensorData = {
   heading: null, alpha: null, beta: null, gamma: null,
   compass: null, compassAccuracy: null, rotationRate: null, acceleration: null,
+  orientationPermission: 'unknown', motionPermission: 'unknown',
 };
+
+const RESOLUTION_PRESETS = [
+  { name: '4K 16:9', width: { ideal: 3840 }, height: { ideal: 2160 }, aspectRatio: { ideal: 16 / 9 } },
+  { name: '1080p', width: { ideal: 1920 }, height: { ideal: 1080 }, aspectRatio: { ideal: 16 / 9 } },
+  { name: '720p', width: { ideal: 1280 }, height: { ideal: 720 }, aspectRatio: { ideal: 16 / 9 } },
+  { name: '默认', width: { ideal: 640 }, height: { ideal: 480 } },
+];
 
 function fmtSensor(value, digits = 1) {
   return Number.isFinite(value) ? value.toFixed(digits) : '—';
@@ -424,51 +451,74 @@ function onMotion(event) {
   paintSensors();
 }
 
-async function startSensors() {
-  // On iOS these calls MUST happen inside the user gesture, so start both
-  // requests synchronously before awaiting either one.
-  const requests = [];
-  if (typeof DeviceOrientationEvent !== 'undefined' &&
-      typeof DeviceOrientationEvent.requestPermission === 'function') {
-    requests.push(
-      DeviceOrientationEvent.requestPermission()
-        .then((result) => ({ name: '方向', result }))
-    );
-  }
-  if (typeof DeviceMotionEvent !== 'undefined' &&
-      typeof DeviceMotionEvent.requestPermission === 'function') {
-    requests.push(
-      DeviceMotionEvent.requestPermission()
-        .then((result) => ({ name: '运动', result }))
-    );
-  }
+function updateSensorPermissionText() {
+  el.sensorPermission.textContent =
+    `方向：${sensorData.orientationPermission} / 运动：${sensorData.motionPermission}`;
+}
 
-  if (requests.length > 0) {
-    try {
-      const results = await Promise.all(requests);
-      results.forEach((r) => log(`${r.name}传感器权限：${r.result}`, r.result === 'granted' ? 'ok' : 'error'));
-      if (results.some((r) => r.result !== 'granted')) {
-        setSensorStatus('权限被拒', 'err');
-        return;
-      }
-    } catch (err) {
-      log(`传感器权限请求失败：${err.name} ${err.message || ''}`, 'error');
-      setSensorStatus('请求失败', 'err');
-      return;
+// iOS requires each requestPermission() call to happen inside its own user
+// gesture, so orientation and motion are deliberately separate buttons.
+async function requestOrientationPermission() {
+  log('正在请求方向传感器权限…');
+  setSensorStatus('请求方向中…', 'warn');
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' &&
+        typeof DeviceOrientationEvent.requestPermission === 'function') {
+      const result = await DeviceOrientationEvent.requestPermission();
+      sensorData.orientationPermission = result;
+      log(`方向权限：${result}`, result === 'granted' ? 'ok' : 'error');
+    } else {
+      sensorData.orientationPermission = typeof DeviceOrientationEvent !== 'undefined' ? 'auto' : 'unsupported';
+      log(`方向权限：${sensorData.orientationPermission}`, sensorData.orientationPermission === 'auto' ? 'ok' : 'error');
     }
-  } else if (typeof DeviceOrientationEvent === 'undefined') {
-    log('此浏览器不提供 DeviceOrientationEvent', 'error');
-    setSensorStatus('不支持', 'err');
-    return;
+  } catch (err) {
+    sensorData.orientationPermission = 'error:' + err.name;
+    log(`方向权限请求失败：${err.name} ${err.message || ''}`, 'error');
   }
+  updateSensorPermissionText();
+  setSensorStatus(
+    sensorData.orientationPermission === 'granted' || sensorData.orientationPermission === 'auto'
+      ? '方向已授权' : '方向未授权',
+    sensorData.orientationPermission === 'granted' || sensorData.orientationPermission === 'auto' ? 'ok' : 'err'
+  );
+}
 
+async function requestMotionPermission() {
+  log('正在请求运动传感器权限…');
+  setSensorStatus('请求运动中…', 'warn');
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' &&
+        typeof DeviceMotionEvent.requestPermission === 'function') {
+      const result = await DeviceMotionEvent.requestPermission();
+      sensorData.motionPermission = result;
+      log(`运动权限：${result}`, result === 'granted' ? 'ok' : 'error');
+    } else {
+      sensorData.motionPermission = typeof DeviceMotionEvent !== 'undefined' ? 'auto' : 'unsupported';
+      log(`运动权限：${sensorData.motionPermission}`, sensorData.motionPermission === 'auto' ? 'ok' : 'error');
+    }
+  } catch (err) {
+    sensorData.motionPermission = 'error:' + err.name;
+    log(`运动权限请求失败：${err.name} ${err.message || ''}`, 'error');
+  }
+  updateSensorPermissionText();
+  setSensorStatus(
+    sensorData.motionPermission === 'granted' || sensorData.motionPermission === 'auto'
+      ? '运动已授权' : '运动未授权',
+    sensorData.motionPermission === 'granted' || sensorData.motionPermission === 'auto' ? 'ok' : 'err'
+  );
+}
+
+function startSensors() {
   if (!sensorsListening) {
     window.addEventListener('deviceorientation', onOrientation, true);
     window.addEventListener('devicemotion', onMotion, true);
     sensorsListening = true;
     setSensorStatus('监听中', 'ok');
-    log('方向与运动传感器监听已启动', 'ok');
+    log('方向与运动传感器监听已启动（若权限未授权则可能没有数据）', 'ok');
+  } else {
+    log('传感器已经在监听');
   }
+  updateSensorPermissionText();
 }
 
 function stopSensors() {
@@ -476,7 +526,8 @@ function stopSensors() {
   window.removeEventListener('deviceorientation', onOrientation, true);
   window.removeEventListener('devicemotion', onMotion, true);
   sensorsListening = false;
-  Object.keys(sensorData).forEach((key) => { sensorData[key] = null; });
+  ['heading', 'alpha', 'beta', 'gamma', 'compass', 'compassAccuracy',
+    'rotationRate', 'acceleration'].forEach((key) => { sensorData[key] = null; });
   el.sHeading.textContent = '—';
   el.sAlpha.textContent = '—';
   el.sBeta.textContent = '—';
@@ -487,8 +538,111 @@ function stopSensors() {
   log('传感器监听已停止');
 }
 
+el.btnOrientation.addEventListener('click', requestOrientationPermission);
+el.btnMotion.addEventListener('click', requestMotionPermission);
 el.btnSensors.addEventListener('click', startSensors);
 el.btnSensorsStop.addEventListener('click', stopSensors);
+
+async function probeResolution() {
+  if (!currentStream) {
+    const value = el.cameraSelect.value;
+    if (!value) {
+      log('请先枚举并选择一个摄像头', 'error');
+      return;
+    }
+    await openCamera(value);
+  }
+  const track = currentStream && currentStream.getVideoTracks()[0];
+  if (!track) {
+    log('没有可用的视频轨道', 'error');
+    return;
+  }
+
+  const supported = navigator.mediaDevices.getSupportedConstraints
+    ? navigator.mediaDevices.getSupportedConstraints() : {};
+  log(`支持的约束：${Object.keys(supported).join(', ')}`);
+
+  const results = [];
+  for (const preset of RESOLUTION_PRESETS) {
+    const constraints = {};
+    if (supported.width) constraints.width = preset.width;
+    if (supported.height) constraints.height = preset.height;
+    if (supported.aspectRatio && preset.aspectRatio) constraints.aspectRatio = preset.aspectRatio;
+    try {
+      if (track.applyConstraints && Object.keys(constraints).length > 0) {
+        await track.applyConstraints(constraints);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const settings = track.getSettings ? track.getSettings() : {};
+      const width = el.preview.videoWidth || settings.width;
+      const height = el.preview.videoHeight || settings.height;
+      results.push({ name: preset.name, width, height, settings });
+      log(`${preset.name} → ${width || '?'}×${height || '?'}`, 'ok');
+    } catch (err) {
+      log(`${preset.name} 失败：${err.name} ${err.message || ''}`, 'error');
+    }
+  }
+
+  const best = results
+    .filter((r) => r.width && r.height)
+    .sort((a, b) => (b.width * b.height) - (a.width * a.height))[0];
+  if (best) {
+    el.resolutionProbe.textContent = `${best.name}: ${best.width}×${best.height}`;
+    log(`最高可用分辨率：${best.width}×${best.height}（${best.name}）`, 'ok');
+  } else {
+    el.resolutionProbe.textContent = '探测失败';
+  }
+}
+
+function collectDebugInfo() {
+  const track = currentStream && currentStream.getVideoTracks()[0];
+  return [
+    '=== PhotoSphere Capture 调试信息 ===',
+    `time: ${new Date().toISOString()}`,
+    `url: ${location.href}`,
+    `userAgent: ${navigator.userAgent}`,
+    `secureContext: ${window.isSecureContext}`,
+    `standalone: ${navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches}`,
+    `viewport: ${window.innerWidth}x${window.innerHeight}, dpr=${window.devicePixelRatio}`,
+    `document scroll: ${document.documentElement.scrollWidth}x${document.documentElement.scrollHeight}`,
+    `screen: ${screen.width}x${screen.height}`,
+    `mediaDevices: ${mediaSupported()}`,
+    `supportedConstraints: ${JSON.stringify(navigator.mediaDevices && navigator.mediaDevices.getSupportedConstraints ? navigator.mediaDevices.getSupportedConstraints() : {})}`,
+    `devices: ${JSON.stringify(lastDevices, null, 2)}`,
+    `track settings: ${track && track.getSettings ? JSON.stringify(track.getSettings()) : 'N/A'}`,
+    `track capabilities: ${track && track.getCapabilities ? JSON.stringify(track.getCapabilities()) : 'N/A'}`,
+    `preview: ${el.preview.videoWidth}x${el.preview.videoHeight}`,
+    `resolution probe: ${el.resolutionProbe.textContent}`,
+    `sensors: ${JSON.stringify(sensorData)}`,
+    `logs:\n${el.log.innerText}`,
+  ].join('\n');
+}
+
+async function copyDebugInfo() {
+  const text = collectDebugInfo();
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+    }
+    log('调试信息已复制到剪贴板', 'ok');
+    el.btnCopyDebug.textContent = '已复制 ✓';
+    setTimeout(() => { el.btnCopyDebug.textContent = '一键复制全部调试信息'; }, 2000);
+  } catch (err) {
+    log(`复制失败：${err.name} ${err.message || ''}`, 'error');
+  }
+}
+
+el.btnResolution.addEventListener('click', probeResolution);
+el.btnCopyDebug.addEventListener('click', copyDebugInfo);
 
 el.btnProbe.addEventListener('click', async () => {
   el.btnProbe.disabled = true;
