@@ -39,7 +39,7 @@
 | 目录 | 状态 |
 | --- | --- |
 | `photosphere-pano/` | **当前主线产品**：iPhone PWA 球形全景拍摄应用，详见下文 |
-| `photosphere-capture/`、`photosphere-capture-v2/` | 历史 Demo，保留作记录，不再继续开发 |
+| `photosphere-capture/`、`photosphere-capture-v2/` | 历史 Demo，已从 git 仓库移除并加入 `.gitignore`；本地若仍有残留不纳入版本管理 |
 | `lyrics-search/` | Cloudflare Workers 静态应用（歌词搜索/下载），用 wrangler |
 | `abstract-avatar/`、`music video creator/`、`SRTLRC maker/`、`Web Monitor/` | 已有项目，视为用户工作，不要随意覆盖或删除 |
 

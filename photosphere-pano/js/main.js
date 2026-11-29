@@ -17,7 +17,6 @@ const context = maybeContext;
 const ui = {
     status: el('status'),
     progressText: el('progressText'),
-    progressFill: el('progressFill'),
     hint: el('hint'),
     setup: el('setup'),
     setupInfo: el('setupInfo'),
@@ -43,6 +42,7 @@ let target = null;
 let stableSince = 0;
 let lastCaptureAt = 0;
 let flashUntil = 0;
+let captureFailures = 0;
 function newSession() {
     return {
         id: `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -51,6 +51,9 @@ function newSession() {
         captured: 0,
         finished: false,
     };
+}
+function errorMessage(error) {
+    return error instanceof Error ? error.message : String(error ?? '未知错误');
 }
 function log(message) {
     const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
@@ -70,7 +73,6 @@ function progress() {
 function updateProgress() {
     const value = Math.round(progress());
     ui.progressText.textContent = `${value}%`;
-    ui.progressFill.style.width = `${value}%`;
     session.captured = planner.capturedCount;
 }
 function resizeCanvas() {
@@ -150,6 +152,7 @@ async function captureCurrentTarget() {
         flashUntil = Date.now() + 160;
         lastCaptureAt = Date.now();
         stableSince = 0;
+        captureFailures = 0;
         target = null;
         log(`拍摄 ${node.index + 1}/${planner.total}：${photo.width}×${photo.height}`);
         updateProgress();
@@ -157,7 +160,14 @@ async function captureCurrentTarget() {
             finish();
     }
     catch (error) {
-        log(`拍照失败：${error.message}`);
+        captureFailures += 1;
+        lastCaptureAt = Date.now();
+        stableSince = 0;
+        log(`拍照失败：${errorMessage(error)}`);
+        if (captureFailures >= 3) {
+            setMode('paused');
+            log('连续拍照失败，已暂停；可点 × 返回设置后重试');
+        }
     }
 }
 function checkAutoCapture(now) {
@@ -262,11 +272,12 @@ async function startAll() {
         setMode('capturing');
         stableSince = 0;
         lastCaptureAt = 0;
+        captureFailures = 0;
         chooseTarget();
         log('开始拍摄');
     }
     catch (error) {
-        log(`无法开始：${error.message}`);
+        log(`无法开始：${errorMessage(error)}`);
     }
     finally {
         ui.btnReady.disabled = false;

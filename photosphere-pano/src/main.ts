@@ -21,7 +21,6 @@ const context: CanvasRenderingContext2D = maybeContext;
 const ui = {
   status: el<HTMLElement>('status'),
   progressText: el<HTMLElement>('progressText'),
-  progressFill: el<HTMLElement>('progressFill'),
   hint: el<HTMLElement>('hint'),
   setup: el<HTMLElement>('setup'),
   setupInfo: el<HTMLElement>('setupInfo'),
@@ -49,6 +48,7 @@ let target: TargetNode | null = null;
 let stableSince = 0;
 let lastCaptureAt = 0;
 let flashUntil = 0;
+let captureFailures = 0;
 
 function newSession(): CaptureSession {
   return {
@@ -58,6 +58,10 @@ function newSession(): CaptureSession {
     captured: 0,
     finished: false,
   };
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error ?? '未知错误');
 }
 
 function log(message: string): void {
@@ -82,7 +86,6 @@ function progress(): number {
 function updateProgress(): void {
   const value = Math.round(progress());
   ui.progressText.textContent = `${value}%`;
-  ui.progressFill.style.width = `${value}%`;
   session.captured = planner.capturedCount;
 }
 
@@ -170,12 +173,20 @@ async function captureCurrentTarget(): Promise<void> {
     flashUntil = Date.now() + 160;
     lastCaptureAt = Date.now();
     stableSince = 0;
+    captureFailures = 0;
     target = null;
     log(`拍摄 ${node.index + 1}/${planner.total}：${photo.width}×${photo.height}`);
     updateProgress();
     if (planner.capturedCount >= planner.total) finish();
   } catch (error) {
-    log(`拍照失败：${(error as Error).message}`);
+    captureFailures += 1;
+    lastCaptureAt = Date.now();
+    stableSince = 0;
+    log(`拍照失败：${errorMessage(error)}`);
+    if (captureFailures >= 3) {
+      setMode('paused');
+      log('连续拍照失败，已暂停；可点 × 返回设置后重试');
+    }
   }
 }
 
@@ -284,10 +295,11 @@ async function startAll(): Promise<void> {
     setMode('capturing');
     stableSince = 0;
     lastCaptureAt = 0;
+    captureFailures = 0;
     chooseTarget();
     log('开始拍摄');
   } catch (error) {
-    log(`无法开始：${(error as Error).message}`);
+    log(`无法开始：${errorMessage(error)}`);
   } finally {
     ui.btnReady.disabled = false;
   }

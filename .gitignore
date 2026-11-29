@@ -1,0 +1,6 @@
+.DS_Store
+.idea/
+
+# 已从仓库移除的旧 Demo（本地若仍有则忽略）
+photosphere-capture/
+photosphere-capture-v2/

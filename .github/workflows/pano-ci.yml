@@ -28,6 +28,10 @@ jobs:
         working-directory: photosphere-pano
         run: npm ci
 
+      - name: Check DOM references
+        working-directory: photosphere-pano
+        run: npm run check:dom
+
       - name: Build
         working-directory: photosphere-pano
         run: npm run build
