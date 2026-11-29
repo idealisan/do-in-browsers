@@ -14,55 +14,72 @@
 </head>
 <body>
   <header class="topbar">
-    <div>
-      <h1>PhotoSphere Capture</h1>
-      <p class="sub">球形全景采集 · 第一版：摸清 iPhone Safari 暴露的摄像头</p>
+    <div class="brand">
+      <h1>PhotoSphere</h1>
+      <p class="sub">球形全景采集 · 摄像头探测</p>
     </div>
-    <span class="badge" id="standaloneBadge">网页模式</span>
+    <div class="header-badges">
+      <span class="badge" id="standaloneBadge">网页模式</span>
+      <span class="badge" id="modeBadge">探测模式</span>
+    </div>
   </header>
 
   <main>
-    <section class="card">
-      <h2>运行环境</h2>
-      <div class="badges" id="envBadges"></div>
-      <p class="hint">iPhone 上必须通过 HTTPS 访问（localhost 除外），否则 Safari 不会开放 <code>getUserMedia</code>。</p>
+    <!-- 手机上预览排在最前面 -->
+    <section class="card preview-card">
+      <div class="card-head">
+        <h2>实时预览</h2>
+        <span class="badge" id="resolutionBadge">—</span>
+      </div>
+      <div class="preview-wrap">
+        <video id="preview" autoplay playsinline muted></video>
+        <div class="preview-placeholder" id="previewPlaceholder">
+          <div class="placeholder-icon">◉</div>
+          <div>点「请求权限并枚举」后自动打开后置超广角</div>
+        </div>
+      </div>
+      <div class="kv" id="trackInfo"></div>
     </section>
 
-    <section class="card">
-      <h2>摄像头</h2>
+    <section class="card camera-card">
+      <div class="card-head">
+        <h2>摄像头</h2>
+        <span class="badge" id="cameraCountBadge">0 个</span>
+      </div>
       <div class="actions">
         <button id="btnProbe" class="primary">请求权限并枚举</button>
-        <button id="btnRefresh">仅刷新列表</button>
-        <button id="btnStop" class="danger">停止预览</button>
+        <button id="btnRefresh">刷新列表</button>
+        <button id="btnStop" class="danger">停止</button>
       </div>
       <label class="field-label" for="cameraSelect">选择摄像头</label>
       <select id="cameraSelect">
         <option value="">（尚未枚举）</option>
       </select>
-      <p class="hint">iOS 在授权前会把设备名隐藏成 "Camera 1 / Camera 2"，授权后重新枚举才会显示真实名称。</p>
+      <p class="hint">已优先匹配"后置超广角 / Ultra Wide"。iPhone 在授权前会把设备名遮蔽，授权后重新枚举才显示真实名称。</p>
     </section>
 
-    <section class="card">
-      <h2>实时预览</h2>
-      <div class="preview-wrap">
-        <video id="preview" autoplay playsinline muted></video>
-        <div class="preview-placeholder" id="previewPlaceholder">选择摄像头后在这里预览</div>
-      </div>
-      <div class="kv" id="trackInfo"></div>
+    <section class="card env-card">
+      <div class="card-head"><h2>运行环境</h2></div>
+      <div class="badges" id="envBadges"></div>
+      <p class="hint">真机需 HTTPS（localhost 例外），否则 Safari 不开放摄像头。</p>
     </section>
 
-    <section class="card">
-      <h2>枚举结果</h2>
-      <div id="deviceList" class="device-list"></div>
-      <details>
-        <summary>原始 JSON</summary>
-        <pre id="rawJson"></pre>
+    <section class="card devices-card">
+      <details open>
+        <summary>枚举结果 <span id="deviceCountText"></span></summary>
+        <div id="deviceList" class="device-list"></div>
+        <details>
+          <summary>原始 JSON</summary>
+          <pre id="rawJson"></pre>
+        </details>
       </details>
     </section>
 
-    <section class="card">
-      <h2>日志</h2>
-      <div id="log" class="log"></div>
+    <section class="card log-card">
+      <details>
+        <summary>日志</summary>
+        <div id="log" class="log"></div>
+      </details>
     </section>
   </main>
 

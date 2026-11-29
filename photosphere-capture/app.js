@@ -25,10 +25,19 @@ const el = {
   deviceList: document.getElementById('deviceList'),
   rawJson: document.getElementById('rawJson'),
   log: document.getElementById('log'),
+  resolutionBadge: document.getElementById('resolutionBadge'),
+  cameraCountBadge: document.getElementById('cameraCountBadge'),
+  deviceCountText: document.getElementById('deviceCountText'),
+  modeBadge: document.getElementById('modeBadge'),
 };
 
 let currentStream = null;
 let lastDevices = [];
+let autoSelected = false;
+
+// iPhone Pro 上的 label 例如 "Back Ultra Wide Camera" / "后置超广角相机"。
+const ULTRA_WIDE_PATTERNS = [/ultra\s*wide/i, /ultra-wide/i, /ultrawide/i, /超广角/i];
+const BACK_PATTERNS = [/back/i, /rear/i, /environment/i, /后置/i, /后摄/i];
 
 function log(message, level = '') {
   const line = document.createElement('div');
@@ -68,7 +77,9 @@ function updateEnvironment() {
     mediaSupported() ? 'ok' : 'err'
   ));
   el.envBadges.appendChild(badge(isIOS() ? 'iOS 设备' : '非 iOS 设备', isIOS() ? 'warn' : ''));
-  el.envBadges.appendChild(badge(`UA: ${navigator.userAgent.slice(0, 60)}…`));
+  const browser = isIOS() ? 'iOS Safari' :
+    /Macintosh/.test(navigator.userAgent) ? 'macOS Safari' : '其他浏览器';
+  el.envBadges.appendChild(badge(browser));
 
   const standalone = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
   el.standaloneBadge.textContent = standalone ? 'PWA 独立模式' : '网页模式';
@@ -86,6 +97,20 @@ function guessFacing(device) {
   if (/front|user|前置|face|自拍/.test(label)) return 'user';
   if (/back|rear|environment|后置|后摄|wide|ultra|tele/.test(label)) return 'environment';
   return 'unknown';
+}
+
+function isUltraWide(device) {
+  return ULTRA_WIDE_PATTERNS.some((pattern) => pattern.test(device.label || ''));
+}
+
+function isBackCamera(device) {
+  return BACK_PATTERNS.some((pattern) => pattern.test(device.label || ''));
+}
+
+// Prefer a rear ultra-wide camera; fall back to any ultra-wide label.
+function findPreferredDevice(devices) {
+  return devices.find((d) => isUltraWide(d) && isBackCamera(d)) ||
+    devices.find((d) => isUltraWide(d)) || null;
 }
 
 function labelLooksMasked(device) {
@@ -147,7 +172,25 @@ async function refreshDevices({ requestPermission = false } = {}) {
   renderDevices(lastDevices);
   populateSelect(lastDevices);
   el.rawJson.textContent = JSON.stringify(devices, null, 2);
+  el.cameraCountBadge.textContent = `${lastDevices.length} 个`;
+  el.deviceCountText.textContent = `(${lastDevices.length})`;
   log(`枚举完成：共 ${devices.length} 个设备，其中摄像头 ${lastDevices.length} 个`, 'ok');
+
+  if (!autoSelected && lastDevices.length > 0) {
+    const preferred = findPreferredDevice(lastDevices);
+    if (preferred) {
+      autoSelected = true;
+      const value = `device:${preferred.deviceId}`;
+      el.cameraSelect.value = value;
+      log(`默认选中：${preferred.label || '未命名摄像头'}（后置超广角）`, 'ok');
+      if (requestPermission) {
+        await openCamera(value);
+      }
+    } else {
+      autoSelected = true; // 已枚举但没有明确标签，尊重用户手动选择
+      log('没有匹配到"后置超广角"，保持默认选项', 'warn');
+    }
+  }
   return lastDevices;
 }
 
@@ -162,10 +205,10 @@ function renderDevices(devices) {
   }
   devices.forEach((device, index) => {
     const row = document.createElement('div');
-    row.className = 'device';
+    row.className = 'device' + (isUltraWide(device) ? ' preferred' : '');
     const name = document.createElement('div');
     name.className = 'name';
-    name.textContent = `${index + 1}. ${device.label || '（标签被浏览器遮蔽）'}`;
+    name.textContent = `${index + 1}. ${device.label || '（标签被浏览器遮蔽）'}${isUltraWide(device) ? ' ★' : ''}`;
     const meta = document.createElement('div');
     meta.className = 'meta';
     meta.textContent = [
@@ -282,6 +325,9 @@ function attachStream(stream) {
 }
 
 function showTrackInfo(settings, capabilities, constraints, video) {
+  if (video.videoWidth && video.videoHeight) {
+    el.resolutionBadge.textContent = `${video.videoWidth}×${video.videoHeight}`;
+  }
   const rows = [
     ['分辨率', `${video.videoWidth || '?'} × ${video.videoHeight || '?'}`],
     ['label', settings.label || '(隐藏)'],
@@ -322,6 +368,7 @@ el.btnRefresh.addEventListener('click', async () => {
 el.btnStop.addEventListener('click', stopStream);
 
 el.cameraSelect.addEventListener('change', () => {
+  autoSelected = true;
   openCamera(el.cameraSelect.value);
 });
 
