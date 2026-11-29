@@ -29,6 +29,15 @@ const el = {
   cameraCountBadge: document.getElementById('cameraCountBadge'),
   deviceCountText: document.getElementById('deviceCountText'),
   modeBadge: document.getElementById('modeBadge'),
+  btnSensors: document.getElementById('btnSensors'),
+  btnSensorsStop: document.getElementById('btnSensorsStop'),
+  sensorStatusBadge: document.getElementById('sensorStatusBadge'),
+  sHeading: document.getElementById('sHeading'),
+  sAlpha: document.getElementById('sAlpha'),
+  sBeta: document.getElementById('sBeta'),
+  sGamma: document.getElementById('sGamma'),
+  sRotationRate: document.getElementById('sRotationRate'),
+  sAcceleration: document.getElementById('sAcceleration'),
 };
 
 let currentStream = null;
@@ -351,6 +360,135 @@ function showTrackInfo(settings, capabilities, constraints, video) {
     el.trackInfo.appendChild(v);
   });
 }
+
+/* ---------- 方向与运动传感器 ---------- */
+let sensorsListening = false;
+let lastSensorPaint = 0;
+let lastSensorLog = 0;
+const sensorData = {
+  heading: null, alpha: null, beta: null, gamma: null,
+  compass: null, compassAccuracy: null, rotationRate: null, acceleration: null,
+};
+
+function fmtSensor(value, digits = 1) {
+  return Number.isFinite(value) ? value.toFixed(digits) : '—';
+}
+
+function setSensorStatus(text, level = '') {
+  el.sensorStatusBadge.textContent = text;
+  el.sensorStatusBadge.className = 'badge' + (level ? ' ' + level : '');
+}
+
+function paintSensors() {
+  const now = performance.now();
+  if (now - lastSensorPaint < 100) return;
+  lastSensorPaint = now;
+
+  el.sHeading.textContent = fmtSensor(sensorData.heading, 1) + '°';
+  el.sAlpha.textContent = `alpha ${fmtSensor(sensorData.alpha, 1)}°` +
+    (Number.isFinite(sensorData.compass)
+      ? ` / 罗盘 ${fmtSensor(sensorData.compass, 1)}°`
+      : ' / 罗盘 不可用');
+  el.sBeta.textContent = fmtSensor(sensorData.beta, 1) + '°';
+  el.sGamma.textContent = fmtSensor(sensorData.gamma, 1) + '°';
+  el.sRotationRate.textContent = sensorData.rotationRate
+    ? sensorData.rotationRate.map((v) => fmtSensor(v, 1)).join(' / ') + ' °/s'
+    : '—';
+  el.sAcceleration.textContent = sensorData.acceleration
+    ? sensorData.acceleration.map((v) => fmtSensor(v, 2)).join(' / ') + ' m/s²'
+    : '—';
+
+  if (now - lastSensorLog > 1000) {
+    lastSensorLog = now;
+    log(`朝向 ${fmtSensor(sensorData.heading, 1)}° · beta ${fmtSensor(sensorData.beta, 1)}° · gamma ${fmtSensor(sensorData.gamma, 1)}°`);
+  }
+}
+
+function onOrientation(event) {
+  sensorData.alpha = event.alpha;
+  sensorData.beta = event.beta;
+  sensorData.gamma = event.gamma;
+  sensorData.compass = event.webkitCompassHeading;
+  sensorData.compassAccuracy = event.webkitCompassAccuracy;
+  sensorData.heading = Number.isFinite(event.webkitCompassHeading)
+    ? event.webkitCompassHeading
+    : Number.isFinite(event.alpha) ? (360 - event.alpha) % 360 : null;
+  paintSensors();
+}
+
+function onMotion(event) {
+  const rate = event.rotationRate;
+  const acc = event.acceleration;
+  sensorData.rotationRate = rate ? [rate.alpha, rate.beta, rate.gamma] : null;
+  sensorData.acceleration = acc ? [acc.x, acc.y, acc.z] : null;
+  paintSensors();
+}
+
+async function startSensors() {
+  // On iOS these calls MUST happen inside the user gesture, so start both
+  // requests synchronously before awaiting either one.
+  const requests = [];
+  if (typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission === 'function') {
+    requests.push(
+      DeviceOrientationEvent.requestPermission()
+        .then((result) => ({ name: '方向', result }))
+    );
+  }
+  if (typeof DeviceMotionEvent !== 'undefined' &&
+      typeof DeviceMotionEvent.requestPermission === 'function') {
+    requests.push(
+      DeviceMotionEvent.requestPermission()
+        .then((result) => ({ name: '运动', result }))
+    );
+  }
+
+  if (requests.length > 0) {
+    try {
+      const results = await Promise.all(requests);
+      results.forEach((r) => log(`${r.name}传感器权限：${r.result}`, r.result === 'granted' ? 'ok' : 'error'));
+      if (results.some((r) => r.result !== 'granted')) {
+        setSensorStatus('权限被拒', 'err');
+        return;
+      }
+    } catch (err) {
+      log(`传感器权限请求失败：${err.name} ${err.message || ''}`, 'error');
+      setSensorStatus('请求失败', 'err');
+      return;
+    }
+  } else if (typeof DeviceOrientationEvent === 'undefined') {
+    log('此浏览器不提供 DeviceOrientationEvent', 'error');
+    setSensorStatus('不支持', 'err');
+    return;
+  }
+
+  if (!sensorsListening) {
+    window.addEventListener('deviceorientation', onOrientation, true);
+    window.addEventListener('devicemotion', onMotion, true);
+    sensorsListening = true;
+    setSensorStatus('监听中', 'ok');
+    log('方向与运动传感器监听已启动', 'ok');
+  }
+}
+
+function stopSensors() {
+  if (!sensorsListening) return;
+  window.removeEventListener('deviceorientation', onOrientation, true);
+  window.removeEventListener('devicemotion', onMotion, true);
+  sensorsListening = false;
+  Object.keys(sensorData).forEach((key) => { sensorData[key] = null; });
+  el.sHeading.textContent = '—';
+  el.sAlpha.textContent = '—';
+  el.sBeta.textContent = '—';
+  el.sGamma.textContent = '—';
+  el.sRotationRate.textContent = '—';
+  el.sAcceleration.textContent = '—';
+  setSensorStatus('已停止');
+  log('传感器监听已停止');
+}
+
+el.btnSensors.addEventListener('click', startSensors);
+el.btnSensorsStop.addEventListener('click', stopSensors);
 
 el.btnProbe.addEventListener('click', async () => {
   el.btnProbe.disabled = true;

@@ -94,9 +94,10 @@ main {
 /* 手机上预览优先，环境信息放后面 */
 .preview-card { order: 1; }
 .camera-card  { order: 2; }
-.env-card     { order: 3; }
-.devices-card { order: 4; }
-.log-card     { order: 5; }
+.sensor-card  { order: 3; }
+.env-card     { order: 4; }
+.devices-card { order: 5; }
+.log-card     { order: 6; }
 
 .badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .hint { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
@@ -217,6 +218,7 @@ pre {
   }
   .preview-card { grid-column: 1; grid-row: 1 / span 2; }
   .camera-card { grid-column: 2; }
+  .sensor-card { grid-column: 2; }
   .env-card { grid-column: 2; }
   .devices-card, .log-card { grid-column: 1 / -1; }
 }

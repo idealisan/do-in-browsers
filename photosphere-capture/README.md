@@ -34,6 +34,7 @@ iPhone Safari 添加到主屏幕后，会以 PWA 独立模式运行（`apple-mob
 - 授权后按关键词 `超广角 / Ultra Wide / ultrawide` 优先匹配**后置超广角相机**（同时要求 back / rear / 后置 关键词），自动选中并打开预览；枚举结果里该设备会显示 ★ 和绿色边框。
 - 选中后立即预览：`<video autoplay playsinline muted>`，并显示轨道的 `getSettings()` / `getCapabilities()` / 实际分辨率。
 - 原始 `enumerateDevices()` JSON 和带时间戳的日志。
+- 传感器面板：iOS 上通过用户手势申请 `DeviceOrientationEvent` / `DeviceMotionEvent` 权限，实时显示朝向角（`webkitCompassHeading` 优先，否则由 `alpha` 推算）、`alpha/beta/gamma`、旋转速率与加速度，用来判断该转多少度、转到哪里。
 
 ## iOS Safari 的已知情况（这一版特意做了处理）
 

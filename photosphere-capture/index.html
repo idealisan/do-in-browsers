@@ -58,6 +58,26 @@
       <p class="hint">已优先匹配"后置超广角 / Ultra Wide"。iPhone 在授权前会把设备名遮蔽，授权后重新枚举才显示真实名称。</p>
     </section>
 
+    <section class="card sensor-card">
+      <div class="card-head">
+        <h2>方向与运动传感器</h2>
+        <span class="badge" id="sensorStatusBadge">未启用</span>
+      </div>
+      <div class="actions">
+        <button id="btnSensors" class="primary">请求权限并开始</button>
+        <button id="btnSensorsStop" class="danger">停止</button>
+      </div>
+      <div class="kv sensor-kv" id="sensorValues">
+        <div class="k">朝向</div><div class="v" id="sHeading">—</div>
+        <div class="k">alpha / 罗盘</div><div class="v" id="sAlpha">—</div>
+        <div class="k">beta / 俯仰</div><div class="v" id="sBeta">—</div>
+        <div class="k">gamma / 横滚</div><div class="v" id="sGamma">—</div>
+        <div class="k">旋转速率 α/β/γ</div><div class="v" id="sRotationRate">—</div>
+        <div class="k">加速度 x/y/z</div><div class="v" id="sAcceleration">—</div>
+      </div>
+      <p class="hint">iOS 13+ 需要在用户点击后调用 <code>requestPermission()</code>。朝向优先用 <code>webkitCompassHeading</code>，否则用 <code>alpha</code> 推算。</p>
+    </section>
+
     <section class="card env-card">
       <div class="card-head"><h2>运行环境</h2></div>
       <div class="badges" id="envBadges"></div>
