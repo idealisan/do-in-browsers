@@ -11,6 +11,10 @@ export class SensorTracker {
     motionPermission = 'unknown';
     listening = false;
     onUpdate = null;
+    angularSpeed = 0;
+    lastHeading = 0;
+    lastPitch = 0;
+    lastAt = 0;
     onOrientation = (raw) => {
         const event = raw;
         const compass = typeof event.webkitCompassHeading === 'number'
@@ -18,7 +22,18 @@ export class SensorTracker {
         const accuracy = typeof event.webkitCompassAccuracy === 'number'
             ? event.webkitCompassAccuracy : null;
         const alpha = event.alpha ?? 0;
-        const heading = compass !== null ? compass : ((360 - alpha) % 360 + 360) % 360;
+        // W3C alpha is clockwise from north, so it can be used as the heading
+        // fallback directly. Using 360-alpha reverses left/right guidance.
+        const heading = compass !== null ? compass : ((alpha % 360) + 360) % 360;
+        const pitch = clamp(90 - (event.beta ?? 0), -90, 90);
+        const now = Date.now();
+        if (this.lastAt > 0) {
+            const elapsed = Math.max(16, now - this.lastAt);
+            this.angularSpeed = Math.hypot(normalizeDegrees(heading - this.lastHeading), pitch - this.lastPitch) / elapsed * 1000;
+        }
+        this.lastHeading = heading;
+        this.lastPitch = pitch;
+        this.lastAt = now;
         this.attitude = {
             ...this.attitude,
             heading,
@@ -92,6 +107,8 @@ export class SensorTracker {
         window.removeEventListener('deviceorientation', this.onOrientation, true);
         window.removeEventListener('devicemotion', this.onMotion, true);
         this.listening = false;
+        this.lastAt = 0;
+        this.angularSpeed = 0;
     }
     /** View pitch in degrees. Positive means the device points above horizon. */
     pitch() {
@@ -100,9 +117,11 @@ export class SensorTracker {
     }
     rotationMagnitude() {
         const rate = this.attitude.rotationRate;
-        if (!rate)
-            return Number.POSITIVE_INFINITY;
-        return Math.sqrt(rate[0] ** 2 + rate[1] ** 2 + rate[2] ** 2);
+        if (rate && rate.some((value) => Number.isFinite(value))) {
+            return Math.sqrt(rate[0] ** 2 + rate[1] ** 2 + rate[2] ** 2);
+        }
+        // DeviceMotion may not be available; estimate from orientation changes.
+        return this.angularSpeed;
     }
     snapshot() {
         return { ...this.attitude, rotationRate: this.attitude.rotationRate

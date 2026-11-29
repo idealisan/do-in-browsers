@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#4a4a4a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="PhotoSphere">
@@ -13,30 +13,20 @@
   <title>PhotoSphere · 球形全景</title>
 </head>
 <body>
-  <video id="preview" autoplay playsinline muted></video>
-  <canvas id="overlay"></canvas>
-
-  <div class="top-hud">
-    <div class="hud-row">
-      <span class="status" id="status">准备</span>
-      <span class="progress-text" id="progressText">0%</span>
-      <button id="btnSetup" class="hud-button">设置</button>
-    </div>
-    <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+  <div class="mini-top">
+    <span id="status">准备</span>
+    <span id="progressText">0%</span>
   </div>
 
-  <div class="center-hud">
+  <div class="stage" id="stage">
+    <video id="preview" autoplay playsinline muted></video>
+    <canvas id="overlay"></canvas>
     <div class="reticle"><span class="reticle-dot"></span></div>
-    <div class="hint" id="hint">等待开始</div>
   </div>
 
-  <div class="bottom-hud">
-    <div class="controls">
-      <button id="btnStart" class="primary">开始拍摄</button>
-      <button id="btnPause">暂停</button>
-      <button id="btnResume">继续</button>
-      <button id="btnCancel">结束</button>
-    </div>
+  <div class="bottom-bar">
+    <div class="hint" id="hint">将相机对准圆点</div>
+    <button id="btnCancel" class="icon-button close" aria-label="返回设置">×</button>
   </div>
 
   <div class="sheet" id="setup">
@@ -45,22 +35,11 @@
       <p class="lead">360° × 180° 球形全景拍摄 · 全部在手机本地完成</p>
       <label class="field-label" for="cameraSelect">摄像头</label>
       <select id="cameraSelect"><option value="">（未枚举）</option></select>
-      <div class="actions">
-        <button id="btnCameraPermission" class="primary">启用摄像头权限</button>
-        <button id="btnEnumerate">枚举摄像头</button>
-        <button id="btnUltraWide">选超广角</button>
-        <button id="btnCamera">连接摄像头</button>
-      </div>
-      <div class="actions">
-        <button id="btnOrientation">方向权限</button>
-        <button id="btnMotion">运动权限</button>
-        <button id="btnSensors">启动传感器</button>
-      </div>
-      <div class="info" id="setupInfo">先枚举摄像头，再申请传感器权限。</div>
-      <button id="btnReady" class="primary large">进入拍摄</button>
+      <div class="info" id="setupInfo">默认使用后置超广角相机；如需更换可在上方下拉框选择。</div>
+      <button id="btnReady" class="primary large">申请全部权限并拍摄</button>
       <details class="debug">
         <summary>调试信息</summary>
-        <div class="actions"><button id="btnCopyDebug">复制全部调试信息</button></div>
+        <button id="btnCopyDebug">复制调试信息</button>
         <pre id="debugLog"></pre>
       </details>
     </div>
@@ -68,9 +47,9 @@
 
   <div class="sheet hidden" id="result">
     <div class="sheet-inner">
-      <h1>拍摄完成</h1>
+      <h1>拍摄结束</h1>
       <p class="lead" id="resultSummary">—</p>
-      <p class="info">拼接功能将在下一阶段实现；当前版本可导出原始高分辨率照片与姿态元数据。</p>
+      <p class="info">拼接与 360° 预览将在下一阶段实现；当前版本可导出原始照片元数据。</p>
       <div class="actions">
         <button id="btnExport" class="primary">导出照片清单</button>
         <button id="btnRestart">重新开始</button>
