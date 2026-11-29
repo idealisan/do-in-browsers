@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PhotoSphere">
+  <link rel="manifest" href="./manifest.webmanifest?v=3">
+  <link rel="apple-touch-icon" href="./icon.png?v=3">
+  <link rel="stylesheet" href="./style.css?v=3">
+  <title>PhotoSphere Capture · 摄像头探测</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>PhotoSphere</h1>
+      <p class="sub">球形全景采集 · 摄像头探测</p>
+    </div>
+    <div class="header-badges">
+      <span class="badge" id="standaloneBadge">网页模式</span>
+      <span class="badge" id="modeBadge">探测模式</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- 手机上预览排在最前面 -->
+    <section class="card preview-card">
+      <div class="card-head">
+        <h2>实时预览</h2>
+        <span class="badge" id="resolutionBadge">—</span>
+      </div>
+      <div class="preview-wrap">
+        <video id="preview" autoplay playsinline muted></video>
+        <div class="preview-placeholder" id="previewPlaceholder">
+          <div class="placeholder-icon">◉</div>
+          <div>点「请求权限并枚举」后自动打开后置超广角</div>
+        </div>
+      </div>
+      <div class="kv" id="trackInfo"></div>
+    </section>
+
+    <section class="card camera-card">
+      <div class="card-head">
+        <h2>摄像头</h2>
+        <span class="badge" id="cameraCountBadge">0 个</span>
+      </div>
+      <div class="actions">
+        <button id="btnProbe" class="primary">请求权限并枚举</button>
+        <button id="btnRefresh">刷新列表</button>
+        <button id="btnStop" class="danger">停止</button>
+        <button id="btnResolution">探测最高分辨率</button>
+        <button id="btnUltraWide">选择超广角</button>
+      </div>
+      <div class="kv"><div class="k">分辨率探测</div><div class="v" id="resolutionProbe">—</div></div>
+      <label class="field-label" for="cameraSelect">选择摄像头</label>
+      <select id="cameraSelect">
+        <option value="">（尚未枚举）</option>
+      </select>
+      <p class="hint">已优先匹配"后置超广角 / Ultra Wide"。iPhone 在授权前会把设备名遮蔽，授权后重新枚举才显示真实名称。</p>
+    </section>
+
+    <section class="card sensor-card">
+      <div class="card-head">
+        <h2>方向与运动传感器</h2>
+        <span class="badge" id="sensorStatusBadge">未启用</span>
+      </div>
+      <div class="actions sensor-actions">
+        <button id="btnOrientation" class="primary">请求方向权限</button>
+        <button id="btnMotion">请求运动权限</button>
+        <button id="btnSensors">开始监听</button>
+        <button id="btnSensorsStop" class="danger">停止</button>
+      </div>
+      <div class="kv sensor-kv" id="sensorValues">
+        <div class="k">权限</div><div class="v" id="sensorPermission">方向：— / 运动：—</div>
+        <div class="k">朝向</div><div class="v" id="sHeading">—</div>
+        <div class="k">alpha / 罗盘</div><div class="v" id="sAlpha">—</div>
+        <div class="k">beta / 俯仰</div><div class="v" id="sBeta">—</div>
+        <div class="k">gamma / 横滚</div><div class="v" id="sGamma">—</div>
+        <div class="k">旋转速率 α/β/γ</div><div class="v" id="sRotationRate">—</div>
+        <div class="k">加速度 x/y/z</div><div class="v" id="sAcceleration">—</div>
+      </div>
+      <p class="hint">iOS 13+ 需要在用户点击后调用 <code>requestPermission()</code>。朝向优先用 <code>webkitCompassHeading</code>，否则用 <code>alpha</code> 推算。</p>
+    </section>
+
+    <section class="card env-card">
+      <div class="card-head"><h2>运行环境</h2></div>
+      <div class="badges" id="envBadges"></div>
+      <div class="actions">
+        <button id="btnCopyDebug" class="primary">一键复制全部调试信息</button>
+      </div>
+      <p class="hint">真机需 HTTPS（localhost 例外），否则 Safari 不开放摄像头。</p>
+    </section>
+
+    <section class="card devices-card">
+      <details open>
+        <summary>枚举结果 <span id="deviceCountText"></span></summary>
+        <div id="deviceList" class="device-list"></div>
+        <details>
+          <summary>原始 JSON</summary>
+          <pre id="rawJson"></pre>
+        </details>
+      </details>
+    </section>
+
+    <section class="card log-card">
+      <details>
+        <summary>日志</summary>
+        <div id="log" class="log"></div>
+      </details>
+    </section>
+  </main>
+
+  <script src="./app.js?v=3"></script>
+</body>
+</html>
