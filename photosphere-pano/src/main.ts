@@ -310,6 +310,8 @@ function debugInfo(): string {
     `camera capabilities: ${JSON.stringify(camera.capabilities())}`,
     `preview: ${video.videoWidth}x${video.videoHeight}`,
     `sensors: ${JSON.stringify(sensors.snapshot())}`,
+    `view: yaw=${sensors.attitude.heading.toFixed(1)} pitch=${sensors.pitch().toFixed(1)} compass=${sensors.attitude.compass ?? 'n/a'}`,
+    `raw: alpha=${sensors.attitude.alpha.toFixed(1)} beta=${sensors.attitude.beta.toFixed(1)} gamma=${sensors.attitude.gamma.toFixed(1)}`,
     `permissions: orientation=${sensors.orientationPermission} motion=${sensors.motionPermission}`,
     `planner: hFov=${planner.hFov} vFov=${planner.vFov} total=${planner.total}`,
     `nodes: ${JSON.stringify(planner.nodes)}`,

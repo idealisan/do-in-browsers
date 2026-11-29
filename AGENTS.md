@@ -53,6 +53,7 @@
   - 表单控件字号至少 16px，否则聚焦时 Safari 自动放大页面；`viewport` 用 `width=device-width, initial-scale=1, viewport-fit=cover`。
   - `html, body` 限制 `overflow-x: hidden` 与 `max-width: 100%`，长文本用 `overflow-wrap: anywhere`。
   - `DeviceOrientationEvent.requestPermission()` / `DeviceMotionEvent.requestPermission()` 必须分别在用户手势里调用。
+  - 黄点投影必须用完整旋转矩阵（Rz(alpha)·Rx(beta)·Ry(gamma)）算出**后置摄像头光轴**的 yaw/pitch；不要直接把 `webkitCompassHeading` 或 `90-beta` 当相机朝向，那描述的是设备轴，会导致黄点移动方向反掉。
 - 拍摄主流程：全屏预览 → 球面网格节点投影 → 方向引导 → 进入目标角度并保持稳定约 0.8 秒自动拍照 → 照片与姿态写 IndexedDB。
 - 拼接与 360° 预览是后续阶段，目前完成页只导出原始照片元数据。
 - 本机验证：`cd photosphere-pano && npm run build`；然后用 Safari 打开页面截图检查，必要时通过页面"复制全部调试信息"拿真机数据。
