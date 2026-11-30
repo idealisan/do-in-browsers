@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="description" content="浏览器里能做些什么 —— 本仓库所有小工具的快速入口" />
+  <title>Do in Browsers · 浏览器工具目录</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f7f9;
+      --fg: #1c2024;
+      --muted: #626b75;
+      --card: #ffffff;
+      --border: #e3e6ea;
+      --accent: #2f6fed;
+      --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.06);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #12151a;
+        --fg: #eef1f5;
+        --muted: #9aa4b0;
+        --card: #1b2027;
+        --border: #2b323b;
+        --accent: #6ea0ff;
+        --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25);
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; max-width: 100%; overflow-x: hidden; }
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+            "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      padding: 32px 20px 48px;
+    }
+    main { max-width: 920px; margin: 0 auto; }
+    header { margin-bottom: 28px; }
+    h1 { font-size: clamp(1.6rem, 5vw, 2.2rem); margin: 0 0 8px; letter-spacing: -.02em; }
+    .subtitle { color: var(--muted); margin: 0; font-size: 1rem; }
+    .hint {
+      margin: 18px 0 0; padding: 10px 14px; border-left: 3px solid var(--accent);
+      background: var(--card); border-radius: 6px; color: var(--muted); font-size: .9rem;
+    }
+    .grid {
+      display: grid; gap: 16px;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    }
+    a.card {
+      display: flex; flex-direction: column; gap: 10px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 20px; text-decoration: none; color: inherit;
+      box-shadow: var(--shadow); transition: transform .15s ease, border-color .15s ease;
+    }
+    a.card:hover, a.card:focus-visible {
+      transform: translateY(-3px); border-color: var(--accent); outline: none;
+    }
+    .icon { font-size: 1.8rem; line-height: 1; }
+    .name { font-weight: 650; font-size: 1.1rem; }
+    .desc { color: var(--muted); font-size: .92rem; flex: 1; overflow-wrap: anywhere; }
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tag {
+      font-size: .75rem; color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 10%, transparent);
+      border-radius: 999px; padding: 2px 9px;
+    }
+    footer { margin-top: 32px; color: var(--muted); font-size: .85rem; text-align: center; }
+    footer a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Do in Browsers</h1>
+      <p class="subtitle">浏览器里能做些什么 —— 本仓库各子目录功能的快速入口。</p>
+      <p class="hint">
+        除标注为 Cloudflare Workers 的项目外，以下页面均直接运行在
+        <code>idealisan.github.io/do-in-browsers/</code> 下，无需构建。
+      </p>
+    </header>
+
+    <section class="grid">
+      <a class="card" href="photosphere-pano/">
+        <span class="icon" aria-hidden="true">🌐</span>
+        <span class="name">PhotoSphere 球形全景</span>
+        <span class="desc">iPhone / Safari PWA，按球面网格引导拍摄 360° 全景素材。</span>
+        <span class="tags"><span class="tag">PWA</span><span class="tag">主线</span></span>
+      </a>
+
+      <a class="card" href="SRTLRC%20maker/">
+        <span class="icon" aria-hidden="true">🎬</span>
+        <span class="name">SRT / LRC Maker</span>
+        <span class="desc">上传音视频，借助 AI 生成带时间戳的 SRT 字幕与 LRC 歌词。</span>
+        <span class="tags"><span class="tag">音频</span><span class="tag">AI</span></span>
+      </a>
+
+      <a class="card" href="music%20video%20creator/">
+        <span class="icon" aria-hidden="true">🎵</span>
+        <span class="name">Music Video Creator</span>
+        <span class="desc">在浏览器里把音频与画面合成为音乐视频。</span>
+        <span class="tags"><span class="tag">视频</span></span>
+      </a>
+
+      <a class="card" href="Web%20Monitor/">
+        <span class="icon" aria-hidden="true">📈</span>
+        <span class="name">Web Monitor</span>
+        <span class="desc">网页版监控面板，实时查看状态与数据。</span>
+        <span class="tags"><span class="tag">监控</span></span>
+      </a>
+
+      <a class="card" href="abstract-avatar/">
+        <span class="icon" aria-hidden="true">🎨</span>
+        <span class="name">Abstract Avatar</span>
+        <span class="desc">生成抽象色块头像，纯前端、无需上传。</span>
+        <span class="tags"><span class="tag">图形</span></span>
+      </a>
+
+      <a class="card" href="https://github.com/idealisan/do-in-browsers/tree/main/lyrics-search">
+        <span class="icon" aria-hidden="true">📝</span>
+        <span class="name">歌词搜索与下载</span>
+        <span class="desc">搜索 QQ / 酷狗 / 网易云 / Lrclib，导出 LRC、SRT、ASS 等格式。需部署到 Cloudflare Workers 后使用，链接指向源码与部署说明。</span>
+        <span class="tags"><span class="tag">Cloudflare Workers</span><span class="tag">需部署</span></span>
+      </a>
+    </section>
+
+    <footer>
+      <a href="https://github.com/idealisan/do-in-browsers">View source on GitHub</a>
+    </footer>
+  </main>
+</body>
+</html>
