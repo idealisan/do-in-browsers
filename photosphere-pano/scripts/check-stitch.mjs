@@ -211,6 +211,50 @@ check('抬高 20° 落在画面上方', raised && near(raised.v, 100 - 100 * Mat
   console.log(`     拼接 2048×1024 用时 ${elapsed}ms，覆盖 ${(result.coverage * 100).toFixed(1)}%`);
 }
 
+// 9. Blending must not change a single shot: its pixels come out as recorded,
+//    including right up to the frame edge (an earlier feather multiplied the
+//    colour as well as the weight and darkened a lone shot towards its border).
+{
+  const accumulator = new PanoAccumulator({ width: 720, longFov: 90 });
+  accumulator.add({ meta: makeMeta(0, 90, 0), image: makeImage(384, 512, [100, 100, 100]) });
+  const result = accumulator.finish();
+  const y = Math.round(result.height / 2);
+  let worst = 0;
+  let samples = 0;
+  for (let x = 0; x < result.width; x += 1) {
+    const value = pixel(result, x, y);
+    if (value[0] === 18 && value[1] === 18 && value[2] === 18) continue;
+    worst = Math.max(worst, Math.abs(value[0] - 100));
+    samples += 1;
+  }
+  check('单张照片经混合后亮度不变', samples > 0 && worst <= 1, `最大偏差 ${worst}`);
+}
+
+// 10. Per-shot exposure differences are corrected: six overlapping frames that
+//     read 112 and 88 alternately must come out as one flat 100.
+{
+  const yaws = [0, 60, 120, 180, 240, 300];
+  const accumulator = new PanoAccumulator({ width: 720, longFov: 95 });
+  yaws.forEach((yaw, index) => {
+    const alpha = ((-yaw % 360) + 360) % 360;
+    const beta = Math.acos(-Math.sin(0)) * 180 / Math.PI;
+    accumulator.add({
+      meta: makeMeta(alpha, beta, 0),
+      image: makeImage(384, 512, [index % 2 ? 88 : 112, index % 2 ? 88 : 112, index % 2 ? 88 : 112]),
+    });
+  });
+  const result = accumulator.finish();
+  const y = Math.round(result.height / 2);
+  // Sample the equator between the frame centres, where two shots overlap.
+  let worst = 0;
+  for (let x = 0; x < result.width; x += 4) {
+    const value = pixel(result, x, y);
+    if (value[0] === 18 && value[1] === 18 && value[2] === 18) continue;
+    worst = Math.max(worst, Math.abs(value[0] - 100));
+  }
+  check('曝光差被校正到一致亮度', worst <= 4, `最大偏差 ${worst}`);
+}
+
 if (failures > 0) {
   console.error(`拼接检查失败：${failures} 项`);
   process.exit(1);
