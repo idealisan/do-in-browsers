@@ -5,11 +5,12 @@
   "type": "module",
   "description": "iPhone PWA spherical panorama capture app",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "npm run stamp && tsc -p tsconfig.json",
     "check:dom": "node scripts/check-dom.mjs",
     "check:planner": "node scripts/check-planner.mjs",
     "watch": "tsc -p tsconfig.json --watch",
-    "check:capture": "node scripts/check-capture.mjs"
+    "check:capture": "node scripts/check-capture.mjs",
+    "stamp": "node scripts/build-stamp.mjs"
   },
   "devDependencies": {
     "typescript": "^5.9.0"

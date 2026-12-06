@@ -1,4 +1,5 @@
 import { Camera } from './camera.js';
+import { BUILD_HASH, BUILT_AT } from './build-info.js';
 import { CaptureController } from './capture.js';
 import { errorMessage } from './errors.js';
 import { persistShot, withTimeout } from './imaging.js';
@@ -39,6 +40,8 @@ const ui = {
     btnCopyDebug: el('btnCopyDebug'),
     btnExport: el('btnExport'),
     btnRestart: el('btnRestart'),
+    buildInfo: el('buildInfo'),
+    resultBuildInfo: el('resultBuildInfo'),
 };
 const camera = new Camera(video);
 const sensors = new SensorTracker();
@@ -83,6 +86,13 @@ function log(message) {
     ui.setupInfo.textContent = line;
 }
 camera.onLog = log;
+// Short and copyable: on a phone the hash is what tells a cached old page from
+// the new bundle, the date is there to read at a glance.
+function buildLabel() {
+    return `build ${BUILD_HASH} · ${BUILT_AT}`;
+}
+ui.buildInfo.textContent = buildLabel();
+ui.resultBuildInfo.textContent = buildLabel();
 /** Take, encode and store one photo; the controller owns the state machine. */
 async function shutter(node, view, shutterAt) {
     // Snapshot before any await: the photo round-trip outlives the aim.
@@ -201,6 +211,7 @@ function stopHardware() {
 function debugInfo() {
     return [
         '=== PhotoSphere Pano ===',
+        `build: ${BUILD_HASH} @ ${BUILT_AT}`,
         `url: ${location.href}`,
         `ua: ${navigator.userAgent}`,
         `secure: ${window.isSecureContext}`,
