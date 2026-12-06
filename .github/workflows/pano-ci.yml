@@ -32,9 +32,12 @@ jobs:
         working-directory: photosphere-pano
         run: npm run check:dom
 
+      # Plain compile, no `npm run build`: the build step also stamps
+      # src/build-info.ts with this run's time, and CI must not rewrite the
+      # files it is about to verify against the committed js/.
       - name: Build
         working-directory: photosphere-pano
-        run: npm run build
+        run: npm run compile
 
       # Geometry checks read the freshly compiled js/, so they run after build.
       - name: Check spherical planner and projection
