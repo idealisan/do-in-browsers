@@ -1,6 +1,10 @@
-import { Planner, angularDistance, PerspectiveProjection } from '../js/planner.js';
+import { Planner, angularDistance, PerspectiveProjection, levelBasis, toVector } from '../js/planner.js';
+import { cameraBasis, viewDirection } from '../js/sensors.js';
 
 const failures = [];
+
+function dot3(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+function length3(a) { return Math.sqrt(dot3(a, a)); }
 
 function check(name, ok, detail) {
   if (!ok) failures.push(`${name}${detail ? `: ${detail}` : ''}`);
@@ -62,31 +66,88 @@ if (nadir) {
 const projection = new PerspectiveProjection(90);
 const width = 400;
 const height = 800;
-const center = projection.project({ index: -1, yaw: 30, pitch: 10, captured: false }, 30, 10, width, height);
+const center = projection.project({ index: -1, yaw: 30, pitch: 10, captured: false }, levelBasis(30, 10), width, height);
 check('相机轴投影到中心 x', Math.abs(center.x - width / 2) < 1e-6, String(center.x));
 check('相机轴投影到中心 y', Math.abs(center.y - height / 2) < 1e-6, String(center.y));
 check('相机轴可见', center.visible);
 
 // 45° to the right with a 90° long-side FOV lands 800 px from the center,
 // i.e. on the right edge of the 400 px wide frame.
-const right = projection.project({ index: -1, yaw: 75, pitch: 0, captured: false }, 30, 0, width, height);
+const right = projection.project({ index: -1, yaw: 75, pitch: 0, captured: false }, levelBasis(30, 0), width, height);
 check('右侧 45° 落在右边缘', Math.abs(right.x - 1.5 * width) < 1e-6, String(right.x));
 
 // The vertical half-height follows the long side: 45° up sits at the top edge.
-const top = projection.project({ index: -1, yaw: 30, pitch: 45, captured: false }, 30, 0, width, height);
+const top = projection.project({ index: -1, yaw: 30, pitch: 45, captured: false }, levelBasis(30, 0), width, height);
 check('上方 45° 落在上边缘', Math.abs(top.y - 0) < 1e-6, String(top.y));
 
-const behind = projection.project({ index: -1, yaw: 210, pitch: 0, captured: false }, 30, 0, width, height);
+const behind = projection.project({ index: -1, yaw: 210, pitch: 0, captured: false }, levelBasis(30, 0), width, height);
 check('背后目标不可见', !behind.visible);
 
 // 5. Near the zenith the same yaw difference must shrink on screen.
 //    The linear yaw mapping used before pushed it far outside the viewport.
-const nearPole = projection.project({ index: -1, yaw: 40, pitch: 80, captured: false }, 0, 80, width, height);
-const nearEquator = projection.project({ index: -1, yaw: 40, pitch: 0, captured: false }, 0, 0, width, height);
+const nearPole = projection.project({ index: -1, yaw: 40, pitch: 80, captured: false }, levelBasis(0, 80), width, height);
+const nearEquator = projection.project({ index: -1, yaw: 40, pitch: 0, captured: false }, levelBasis(0, 0), width, height);
 const poleOffset = nearPole.x - width / 2;
 const equatorOffset = nearEquator.x - width / 2;
 check('高纬度横向偏移小于赤道', poleOffset > 0 && poleOffset < equatorOffset,
   `pole=${poleOffset.toFixed(1)} equator=${equatorOffset.toFixed(1)}`);
+
+// 6. Roll: the overlay must follow the preview's own axes. With the camera
+//    rolled 90° clockwise and looking north, the world direction that appears
+//    straight up in the picture is northwest (45° left of north), and the one
+//    that appears to the right is 45° below the horizon. A yaw/pitch-only
+//    projection (level frame) fails this and is exactly what made the dots
+//    slide diagonally across the picture while tilting the phone.
+const rolled = {
+  right: { x: 0, y: 0, z: -1 },
+  up: { x: -1, y: 0, z: 0 },
+  forward: { x: 0, y: 1, z: 0 },
+};
+const imageUp = projection.project(
+  { index: -1, yaw: 315, pitch: 0, captured: false }, rolled, width, height,
+);
+check('横滚 90° 时像面正上方对应西北方向',
+  Math.abs(imageUp.x - width / 2) < 1e-6 && imageUp.y < height / 2,
+  `x=${imageUp.x.toFixed(1)} y=${imageUp.y.toFixed(1)}`);
+const imageRight = projection.project(
+  { index: -1, yaw: 0, pitch: -45, captured: false }, rolled, width, height,
+);
+check('横滚 90° 时像面右侧对应下方',
+  imageRight.x > width / 2 && Math.abs(imageRight.y - height / 2) < 1e-6,
+  `x=${imageRight.x.toFixed(1)} y=${imageRight.y.toFixed(1)}`);
+
+// 7. The basis derived from the device orientation must agree with the axis
+//    used for alignment, and be a proper orthonormal frame. If these drift
+//    apart the dots and the "aligned" rule disagree about where the camera
+//    points.
+for (const alpha of [0, 37, 120, 250]) {
+  for (const beta of [0, 45, 90, 135, 170]) {
+    for (const gamma of [-40, 0, 25]) {
+      const basis = cameraBasis(alpha, beta, gamma);
+      const view = viewDirection(alpha, beta, gamma);
+      const axis = toVector(view.yaw, view.pitch);
+      const sameAxis = dot3(basis.forward, axis) > 1 - 1e-9;
+      const unit = Math.abs(length3(basis.right) - 1) < 1e-9 &&
+        Math.abs(length3(basis.up) - 1) < 1e-9;
+      const orthogonal = Math.abs(dot3(basis.right, basis.up)) < 1e-9 &&
+        Math.abs(dot3(basis.right, basis.forward)) < 1e-9 &&
+        Math.abs(dot3(basis.up, basis.forward)) < 1e-9;
+      if (!sameAxis || !unit || !orthogonal) {
+        check(`姿态基不合法 alpha=${alpha} beta=${beta} gamma=${gamma}`,
+          false, `sameAxis=${sameAxis} unit=${unit} orthogonal=${orthogonal}`);
+      }
+    }
+  }
+}
+check('姿态基与光轴一致（含横滚组合）', true);
+
+// A rolled tilt: alpha 0, beta 120, gamma 20 must tilt the image by ~30°.
+const rolledBasis = cameraBasis(0, 120, 20);
+check('横滚 20° 抬头 30° 时像面 up 约为 (0,-0.5,0.866)',
+  Math.abs(rolledBasis.up.x) < 1e-9 &&
+  Math.abs(rolledBasis.up.y + 0.5) < 1e-6 &&
+  Math.abs(rolledBasis.up.z - Math.sqrt(3) / 2) < 1e-6,
+  JSON.stringify(rolledBasis.up));
 
 if (failures.length > 0) {
   console.error('几何检查失败:');

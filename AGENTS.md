@@ -54,6 +54,7 @@
   - `html, body` 限制 `overflow-x: hidden` 与 `max-width: 100%`，长文本用 `overflow-wrap: anywhere`。
   - `DeviceOrientationEvent.requestPermission()` / `DeviceMotionEvent.requestPermission()` 必须分别在用户手势里调用。
   - 黄点投影必须用完整旋转矩阵（Rz(alpha)·Rx(beta)·Ry(gamma)）算出**后置摄像头光轴**的 yaw/pitch；不要直接把 `webkitCompassHeading` 或 `90-beta` 当相机朝向，那描述的是设备轴，会导致黄点移动方向反掉。
+  - 投影还要用同一次姿态的**三轴基向量**（`sensors.basis()` / `cameraBasis()`：像面 right、up 与光轴 forward），不要只传 yaw/pitch 重建水平像面。抬手时手机会有 10°~25° 横滚，水平像面会让黄点斜着滑（AC：只抬头时黄点沿屏幕竖直方向移动）。
   - iPhone 超广角 0.5× 标称 108°×92° / 对角 120°，畸变校正后长边约 95°、短边约 75°；取 3 行（60° / 0° / -60°，必须含赤道行）× 6 列 + 天顶/地面 = 20 个点，极点最近一圈 30°，节点最小角距 29°。CI 用 `npm run check:planner` 校验（最小角距 ≥25°、共 20 点、行纬度固定）。
 - 拍摄主流程：全屏预览 → 球面网格节点投影 → 方向引导 → 进入目标角度并保持稳定约 0.3 秒自动拍照 → 照片与姿态写 IndexedDB。
 - 项目规范与验收标准见 `docs/photosphere-pano/001-项目规范.md`（对准用大圆角距 12°、拍后转离 25°、快门瞬间取姿态、退出释放硬件、IndexedDB 不直接存 Blob 等）。

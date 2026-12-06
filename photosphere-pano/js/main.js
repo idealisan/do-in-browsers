@@ -3,7 +3,7 @@ import { BUILD_ID, BUILT_AT } from './build-info.js';
 import { CaptureController } from './capture.js';
 import { errorMessage } from './errors.js';
 import { persistShot, withTimeout } from './imaging.js';
-import { Planner } from './planner.js';
+import { Planner, levelBasis } from './planner.js';
 import { SensorTracker } from './sensors.js';
 import { Storage } from './storage.js';
 /** Aligned targets are drawn larger than the rest. */
@@ -167,12 +167,14 @@ function draw() {
     const height = canvas.clientHeight;
     context.clearRect(0, 0, width, height);
     if (mode === 'capturing' && sensors.orientationFresh()) {
-        const view = sensors.view();
+        // The full camera axes, roll included: the dots must sit where the world
+        // sits in the preview, not on an artificial level frame.
+        const basis = sensors.basis();
         const aligned = controller.alignedNode();
         for (const node of planner.nodes) {
             if (node.captured)
                 continue;
-            const projected = planner.project(node, view.yaw, view.pitch, width, height);
+            const projected = planner.project(node, basis, width, height);
             if (!projected.visible)
                 continue;
             const isAligned = node === aligned;
@@ -209,6 +211,10 @@ function stopHardware() {
     sensors.stop();
 }
 function debugInfo() {
+    const view = sensors.view();
+    const basis = sensors.basis();
+    const level = levelBasis(view.yaw, view.pitch);
+    const roll = Math.atan2(basis.right.x * level.up.x + basis.right.y * level.up.y + basis.right.z * level.up.z, basis.right.x * level.right.x + basis.right.y * level.right.y + basis.right.z * level.right.z) * 180 / Math.PI;
     return [
         '=== PhotoSphere Pano ===',
         `build: ${BUILD_ID} @ ${BUILT_AT}`,
@@ -223,7 +229,8 @@ function debugInfo() {
         `camera capabilities: ${JSON.stringify(camera.capabilities())}`,
         `preview: ${video.videoWidth}x${video.videoHeight}`,
         `sensors: ${JSON.stringify(sensors.snapshot())}`,
-        `view: yaw=${sensors.attitude.heading.toFixed(1)} pitch=${sensors.pitch().toFixed(1)} compass=${sensors.attitude.compass ?? 'n/a'}`,
+        `view: yaw=${view.yaw.toFixed(1)} pitch=${view.pitch.toFixed(1)} compass=${sensors.attitude.compass ?? 'n/a'}`,
+        `roll: ${roll.toFixed(1)}° (像面相对水平线的横滚，黄点跟随它)`,
         `raw: alpha=${sensors.attitude.alpha.toFixed(1)} beta=${sensors.attitude.beta.toFixed(1)} gamma=${sensors.attitude.gamma.toFixed(1)}`,
         `permissions: orientation=${sensors.orientationPermission} motion=${sensors.motionPermission}`,
         `planner: longFov=${planner.longFov} total=${planner.total} projection=perspective`,

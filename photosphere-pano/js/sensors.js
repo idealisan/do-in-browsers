@@ -17,6 +17,35 @@ export function viewDirection(alpha, beta, gamma) {
     const pitch = Math.asin(clamp(vz, -1, 1)) * 180 / Math.PI;
     return { yaw, pitch };
 }
+/**
+ * The camera's screen axes in world space, from the same rotation as
+ * `viewDirection`. The preview's right/up follow the device's +X/+Y, so the
+ * overlay must use these instead of a level frame: otherwise a rolled phone
+ * (looking up you almost always roll a little) leaves the dots sliding
+ * diagonally across the picture while you tilt.
+ */
+export function cameraBasis(alpha, beta, gamma) {
+    const a = alpha * Math.PI / 180;
+    const b = beta * Math.PI / 180;
+    const g = gamma * Math.PI / 180;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const cb = Math.cos(b), sb = Math.sin(b);
+    const cg = Math.cos(g), sg = Math.sin(g);
+    // Columns of Rz(alpha) * Rx(beta) * Ry(gamma): device axes in world space.
+    const right = {
+        x: ca * cg - sa * sb * sg,
+        y: sa * cg + ca * sb * sg,
+        z: -cb * sg,
+    };
+    const up = { x: -sa * cb, y: ca * cb, z: sb };
+    // The rear camera looks along device -Z.
+    const forward = {
+        x: -(ca * sg + sa * sb * cg),
+        y: -(sa * sg - ca * sb * cg),
+        z: -(cb * cg),
+    };
+    return { right, up, forward };
+}
 function emptyAttitude() {
     return {
         heading: 0, alpha: 0, beta: 0, gamma: 0, compass: null, accuracy: null,
@@ -151,6 +180,10 @@ export class SensorTracker {
     }
     view() {
         return { yaw: this.attitude.heading, pitch: this.viewPitchValue };
+    }
+    /** Camera screen axes in world space, including the phone's roll. */
+    basis() {
+        return cameraBasis(this.attitude.alpha, this.attitude.beta, this.attitude.gamma);
     }
     rotationMagnitude() {
         const rate = this.attitude.rotationRate;

@@ -1,3 +1,4 @@
+import type { CameraBasis } from './planner.js';
 import type { Attitude } from './types.js';
 
 type PermissionResult = 'granted' | 'denied' | 'prompt' | string;
@@ -28,6 +29,37 @@ export function viewDirection(alpha: number, beta: number, gamma: number): Direc
   const yaw = ((Math.atan2(vx, vy) * 180 / Math.PI) + 360) % 360;
   const pitch = Math.asin(clamp(vz, -1, 1)) * 180 / Math.PI;
   return { yaw, pitch };
+}
+
+/**
+ * The camera's screen axes in world space, from the same rotation as
+ * `viewDirection`. The preview's right/up follow the device's +X/+Y, so the
+ * overlay must use these instead of a level frame: otherwise a rolled phone
+ * (looking up you almost always roll a little) leaves the dots sliding
+ * diagonally across the picture while you tilt.
+ */
+export function cameraBasis(alpha: number, beta: number, gamma: number): CameraBasis {
+  const a = alpha * Math.PI / 180;
+  const b = beta * Math.PI / 180;
+  const g = gamma * Math.PI / 180;
+  const ca = Math.cos(a), sa = Math.sin(a);
+  const cb = Math.cos(b), sb = Math.sin(b);
+  const cg = Math.cos(g), sg = Math.sin(g);
+
+  // Columns of Rz(alpha) * Rx(beta) * Ry(gamma): device axes in world space.
+  const right = {
+    x: ca * cg - sa * sb * sg,
+    y: sa * cg + ca * sb * sg,
+    z: -cb * sg,
+  };
+  const up = { x: -sa * cb, y: ca * cb, z: sb };
+  // The rear camera looks along device -Z.
+  const forward = {
+    x: -(ca * sg + sa * sb * cg),
+    y: -(sa * sg - ca * sb * cg),
+    z: -(cb * cg),
+  };
+  return { right, up, forward };
 }
 
 function emptyAttitude(): Attitude {
@@ -180,6 +212,11 @@ export class SensorTracker {
 
   view(): Direction {
     return { yaw: this.attitude.heading, pitch: this.viewPitchValue };
+  }
+
+  /** Camera screen axes in world space, including the phone's roll. */
+  basis(): CameraBasis {
+    return cameraBasis(this.attitude.alpha, this.attitude.beta, this.attitude.gamma);
   }
 
   rotationMagnitude(): number {

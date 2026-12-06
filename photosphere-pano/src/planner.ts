@@ -35,15 +35,41 @@ export interface ProjectedNode {
   angle: number;
 }
 
+/**
+ * The camera's screen axes in world space. `forward` is the optical axis,
+ * `right` points along the image's +X (screen right) and `up` along the
+ * image's +Y (screen up). Deriving all three from the device orientation
+ * keeps the overlay glued to the preview when the phone is rolled: a
+ * yaw/pitch-only projection always assumes a level image, so tilting with a
+ * natural hand roll slides the dots diagonally across the picture.
+ */
+export interface CameraBasis {
+  right: Vec3;
+  up: Vec3;
+  forward: Vec3;
+}
+
+/** Basis for a level camera looking at (yaw, pitch); used for tests. */
+export function levelBasis(yaw: number, pitch: number): CameraBasis {
+  const cy = Math.cos(yaw * DEG), sy = Math.sin(yaw * DEG);
+  const cp = Math.cos(pitch * DEG), sp = Math.sin(pitch * DEG);
+  return {
+    right: { x: cy, y: -sy, z: 0 },
+    up: { x: -sp * sy, y: -sp * cy, z: cp },
+    forward: { x: cp * sy, y: cp * cy, z: sp },
+  };
+}
+
 export interface Projection {
-  project(node: TargetNode, yaw: number, pitch: number, width: number, height: number): ProjectedNode;
+  project(node: TargetNode, basis: CameraBasis, width: number, height: number): ProjectedNode;
 }
 
 /**
- * Pinhole projection into the camera frame. The camera axis (yaw, pitch)
- * maps to the viewport center. Unlike a linear yaw/pitch offset this stays
- * correct near the poles, where the same yaw difference spans a much smaller
- * on-screen distance.
+ * Pinhole projection into the camera frame. The optical axis maps to the
+ * viewport centre, and the image's own right/up axes decide where a world
+ * direction lands. Unlike a linear yaw/pitch offset this stays correct near
+ * the poles, where the same yaw difference spans a much smaller on-screen
+ * distance, and it follows the preview when the phone is rolled.
  *
  * The focal length comes from the long side of the preview: in portrait that
  * is the vertical FOV, in landscape the horizontal one. Using the horizontal
@@ -57,19 +83,12 @@ export class PerspectiveProjection implements Projection {
     this.focal = (1 / Math.tan(longFov * DEG / 2)) * 0.5;
   }
 
-  project(node: TargetNode, yaw: number, pitch: number, width: number, height: number): ProjectedNode {
-    const cy = Math.cos(yaw * DEG), sy = Math.sin(yaw * DEG);
-    const cp = Math.cos(pitch * DEG), sp = Math.sin(pitch * DEG);
+  project(node: TargetNode, basis: CameraBasis, width: number, height: number): ProjectedNode {
     const target = toVector(node.yaw, node.pitch);
 
-    // Camera basis: forward, right, up.
-    const fx = cp * sy, fy = cp * cy, fz = sp;
-    const rx = cy, ry = -sy, rz = 0;
-    const ux = -sp * sy, uy = -sp * cy, uz = cp;
-
-    const forward = target.x * fx + target.y * fy + target.z * fz;
-    const right = target.x * rx + target.y * ry + target.z * rz;
-    const up = target.x * ux + target.y * uy + target.z * uz;
+    const forward = dot(target, basis.forward);
+    const right = dot(target, basis.right);
+    const up = dot(target, basis.up);
     const angle = Math.acos(Math.max(-1, Math.min(1, forward))) / DEG;
 
     if (forward <= 0.05) {
@@ -84,6 +103,10 @@ export class PerspectiveProjection implements Projection {
     const visible = x >= -margin && x <= width + margin && y >= -margin && y <= height + margin;
     return { x, y, visible, angle };
   }
+}
+
+function dot(a: Vec3, b: Vec3): number {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
 /** Row latitudes for the ultra-wide: upper ring, horizon, lower ring. */
@@ -158,12 +181,11 @@ export class Planner {
 
   project(
     node: TargetNode,
-    yaw: number,
-    pitch: number,
+    basis: CameraBasis,
     width: number,
     height: number
   ): ProjectedNode {
-    return this.projection.project(node, yaw, pitch, width, height);
+    return this.projection.project(node, basis, width, height);
   }
 
   markCaptured(index: number): void {
