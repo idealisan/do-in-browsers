@@ -24,6 +24,12 @@ export interface ShotMeta {
   timestamp: number;
   /** Pose at shutter press. Integer values are the raw alpha/beta/gamma. */
   attitude: Attitude;
+  /**
+   * Interface rotation at the shutter (counter-clockwise degrees, 0/90/180/
+   * 270). The still is oriented with the interface, not the raw device, so
+   * stitching needs it to line the photo up with the recorded pose.
+   */
+  screenAngle?: number;
   deviceId: string;
   width: number;
   height: number;

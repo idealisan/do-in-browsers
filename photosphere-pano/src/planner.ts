@@ -61,7 +61,13 @@ export function levelBasis(yaw: number, pitch: number): CameraBasis {
 }
 
 export interface Projection {
-  project(node: TargetNode, basis: CameraBasis, width: number, height: number): ProjectedNode;
+  project(
+    node: TargetNode,
+    basis: CameraBasis,
+    width: number,
+    height: number,
+    focal?: number,
+  ): ProjectedNode;
 }
 
 /**
@@ -76,6 +82,56 @@ export interface Projection {
  * FOV unconditionally squeezes the short side to about 60° in portrait, which
  * shrinks the ring of dots around the poles on screen.
  */
+/**
+ * Focal length in display pixels for the on-page preview.
+ *
+ * `longFov` describes the long side of the full camera frame. With `cover`
+ * the frame is scaled up until it fills the box and the excess is cropped, so
+ * the pixels-per-degree simply scale; with `contain` the whole frame is shown
+ * and the focal is that same frame focal (letterboxed margins are not image).
+ * Either way the result is the box focal divided by the same factor, so a
+ * mismatched aspect (front camera, landscape upscaled, portrait stage) never
+ * shifts the dots.
+ */
+export function displayFocal(
+  videoWidth: number,
+  videoHeight: number,
+  boxWidth: number,
+  boxHeight: number,
+  longFov: number,
+  fit: 'cover' | 'contain' = 'cover',
+): number {
+  const base = (0.5 / Math.tan(longFov * DEG / 2));
+  if (!(videoWidth > 0) || !(videoHeight > 0)) return base * Math.max(boxWidth, boxHeight);
+  const frameFocal = base * Math.max(videoWidth, videoHeight);
+  const scale = fit === 'contain'
+    ? Math.min(boxWidth / videoWidth, boxHeight / videoHeight)
+    : Math.max(boxWidth / videoWidth, boxHeight / videoHeight);
+  return frameFocal * scale;
+}
+
+/**
+ * True when showing the frame whole is better than cropping it: a landscape
+ * camera frame in a tall box loses so much of its width to `cover` that only
+ * about 50° remains, which makes aiming at the next node very slow.
+ */
+export function preferContain(
+  videoWidth: number,
+  videoHeight: number,
+  boxWidth: number,
+  boxHeight: number,
+): boolean {
+  if (!(videoWidth > 0) || !(videoHeight > 0)) return false;
+  // Under cover the scale is max(box/frame) on both axes. Along an axis the
+  // frame is scaled by `ratio` of the box; if ratio > 1 that axis is cropped
+  // to 1/ratio of the frame. The surviving area is the product.
+  const ratioX = boxWidth / videoWidth / Math.max(boxWidth / videoWidth, boxHeight / videoHeight);
+  const ratioY = boxHeight / videoHeight / Math.max(boxWidth / videoWidth, boxHeight / videoHeight);
+  const shown = Math.min(1, ratioX) * Math.min(1, ratioY);
+  // Crop below ~70% of the frame area is worth letterboxing instead.
+  return shown < 0.7;
+}
+
 export class PerspectiveProjection implements Projection {
   private readonly focal: number;
 
@@ -83,7 +139,13 @@ export class PerspectiveProjection implements Projection {
     this.focal = (1 / Math.tan(longFov * DEG / 2)) * 0.5;
   }
 
-  project(node: TargetNode, basis: CameraBasis, width: number, height: number): ProjectedNode {
+  project(
+    node: TargetNode,
+    basis: CameraBasis,
+    width: number,
+    height: number,
+    focal = this.focal * Math.max(width, height),
+  ): ProjectedNode {
     const target = toVector(node.yaw, node.pitch);
 
     const forward = dot(target, basis.forward);
@@ -94,11 +156,8 @@ export class PerspectiveProjection implements Projection {
     if (forward <= 0.05) {
       return { x: 0, y: 0, visible: false, angle };
     }
-    // The long side of the viewport defines the focal length; the short side
-    // then follows from the aspect ratio, which is what a camera does.
-    const longSide = Math.max(width, height);
-    const x = width / 2 + (right / forward) * this.focal * longSide;
-    const y = height / 2 - (up / forward) * this.focal * longSide;
+    const x = width / 2 + (right / forward) * focal;
+    const y = height / 2 - (up / forward) * focal;
     const margin = 40;
     const visible = x >= -margin && x <= width + margin && y >= -margin && y <= height + margin;
     return { x, y, visible, angle };
@@ -183,9 +242,10 @@ export class Planner {
     node: TargetNode,
     basis: CameraBasis,
     width: number,
-    height: number
+    height: number,
+    focal?: number,
   ): ProjectedNode {
-    return this.projection.project(node, basis, width, height);
+    return this.projection.project(node, basis, width, height, focal);
   }
 
   markCaptured(index: number): void {

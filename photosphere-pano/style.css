@@ -68,6 +68,18 @@ html, body {
   overflow: hidden;
   background: var(--stage);
 }
+/* Landscape: a tall 3/4 box would leave a postage stamp in the middle of the
+   screen. Fill the space instead; the overlay derives its focal length from
+   the real preview frame, so the cover crop stays calibrated. */
+@media (orientation: landscape) {
+  .stage {
+    width: min(100vw, 900px);
+    height: min(calc(100dvh - 132px), 620px);
+    aspect-ratio: auto;
+    max-height: none;
+    transform: translate(-50%, -50%);
+  }
+}
 .stage video, .stage canvas {
   position: absolute;
   inset: 0;
@@ -75,6 +87,10 @@ html, body {
   height: 100%;
 }
 .stage video { object-fit: cover; }
+/* A landscape frame in the portrait box would be cropped to a narrow slice by
+   `cover`, leaving the visible field at about 50° across. `contain` shows the
+   whole frame instead; `draw()` follows the same rule for its focal length. */
+.stage.fit-contain video { object-fit: contain; }
 .stage canvas { pointer-events: none; }
 
 .reticle {
@@ -129,6 +145,37 @@ html, body {
   z-index: 10;
 }
 .sheet.hidden { display: none; }
+.hidden { display: none; }
+
+/* Pose-stitched panorama preview: drag to look around. */
+.pano-view {
+  position: relative;
+  width: 100%;
+  height: min(42dvh, 360px);
+  min-height: 180px;
+  margin: 12px 0;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #111;
+  touch-action: none;
+  cursor: grab;
+}
+.pano-view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pano-badge {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #000a;
+  color: #fff;
+  font-size: 11px;
+  pointer-events: none;
+}
 .sheet-inner {
   max-width: 560px;
   margin: 0 auto;

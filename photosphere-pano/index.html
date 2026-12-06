@@ -50,9 +50,17 @@
     <div class="sheet-inner">
       <h1>拍摄结束</h1>
       <p class="lead" id="resultSummary">—</p>
-      <p class="info">拼接与 360° 预览将在下一阶段实现；当前版本可导出原始照片元数据。</p>
+      <p class="info">拼接在手机本地完成，不会上传照片。拖动下方画面可以环视；原图仍在浏览器里，重新开始会清空本次会话。</p>
       <div class="actions">
-        <button id="btnExport" class="primary">导出照片清单</button>
+        <button id="btnStitch" class="primary">生成 360° 全景</button>
+        <button id="btnDownloadPano" class="primary hidden">下载全景图</button>
+      </div>
+      <div class="pano-view hidden" id="panoViewWrap">
+        <canvas id="panoView"></canvas>
+        <div class="pano-badge" id="panoBadge">拖动查看</div>
+      </div>
+      <div class="actions">
+        <button id="btnExport">导出照片清单</button>
         <button id="btnRestart">重新开始</button>
       </div>
       <pre id="resultList"></pre>

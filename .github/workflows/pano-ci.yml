@@ -48,6 +48,10 @@ jobs:
         working-directory: photosphere-pano
         run: npm run check:capture
 
+      - name: Check panorama stitching geometry
+        working-directory: photosphere-pano
+        run: npm run check:stitch
+
       - name: Verify committed js matches src
         working-directory: photosphere-pano
         run: git diff --exit-code -- js

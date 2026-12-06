@@ -3,12 +3,14 @@ import { BUILD_ID, BUILT_AT } from './build-info.js';
 import { CaptureController } from './capture.js';
 import { errorMessage } from './errors.js';
 import { persistShot, withTimeout } from './imaging.js';
-import { Planner, levelBasis } from './planner.js';
-import { SensorTracker } from './sensors.js';
+import { Planner, displayFocal, levelBasis, preferContain } from './planner.js';
+import { SensorTracker, screenAngle } from './sensors.js';
 import { Storage } from './storage.js';
+import { PanoAccumulator } from './stitch.js';
 /** Aligned targets are drawn larger than the rest. */
 const ALIGNED_RADIUS = 44;
-const NODE_RADIUS = 18;
+/** Comfortable touch target, not a measured size. */
+const NODE_RADIUS = 11;
 /** A stalled IndexedDB write must surface as a failure, not a hung UI. */
 const STORE_TIMEOUT_MS = 8000;
 function el(id) {
@@ -40,6 +42,11 @@ const ui = {
     btnCopyDebug: el('btnCopyDebug'),
     btnExport: el('btnExport'),
     btnRestart: el('btnRestart'),
+    btnStitch: el('btnStitch'),
+    btnDownloadPano: el('btnDownloadPano'),
+    panoViewWrap: el('panoViewWrap'),
+    panoView: el('panoView'),
+    panoBadge: el('panoBadge'),
     buildInfo: el('buildInfo'),
     resultBuildInfo: el('resultBuildInfo'),
 };
@@ -97,6 +104,7 @@ async function shutter(node, view, shutterAt) {
             nodeIndex: node.index,
             timestamp: shutterAt,
             attitude: pose,
+            screenAngle: screenAngle(),
             deviceId: String(settings.deviceId ?? camera.devices[0]?.deviceId ?? ''),
             width: photo.width,
             height: photo.height,
@@ -157,15 +165,27 @@ function draw() {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     context.clearRect(0, 0, width, height);
-    if (mode === 'capturing' && sensors.orientationFresh()) {
+    // On iOS every canvas resize throws the backing store away. Only draw
+    // after the element actually has a size, otherwise the first frame after a
+    // rotation can be cleared and the next resize clears the dots again.
+    const ready = width >= 2 && height >= 2;
+    const stage = ui.stage;
+    if (ready && mode === 'capturing' && sensors.orientationFresh()) {
         // The full camera axes, roll included: the dots must sit where the world
-        // sits in the preview, not on an artificial level frame.
+        // sits in the preview, not on an artificial level frame. The focal comes
+        // from the real preview frame and the fit the video element is using, so
+        // a cover crop or a letterboxed frame never shifts the dots.
         const basis = sensors.basis();
+        const fit = preferContain(video.videoWidth, video.videoHeight, width, height)
+            ? 'contain'
+            : 'cover';
+        stage.classList.toggle('fit-contain', fit === 'contain');
+        const focal = displayFocal(video.videoWidth, video.videoHeight, width, height, planner.longFov, fit);
         const aligned = controller.alignedNode();
         for (const node of planner.nodes) {
             if (node.captured)
                 continue;
-            const projected = planner.project(node, basis, width, height);
+            const projected = planner.project(node, basis, width, height, focal);
             if (!projected.visible)
                 continue;
             const isAligned = node === aligned;
@@ -175,7 +195,7 @@ function draw() {
             context.fill();
         }
     }
-    if (Date.now() < flashUntil) {
+    if (ready && Date.now() < flashUntil) {
         context.fillStyle = 'rgba(255,255,255,0.55)';
         context.fillRect(0, 0, width, height);
     }
@@ -202,6 +222,7 @@ function finish() {
     ui.resultSummary.textContent =
         `共 ${planner.capturedCount}/${planner.total} 张，${progress().toFixed(0)}% 覆盖`;
     ui.hint.textContent = '拍摄完成';
+    resetPanoPanel();
     void describeResult();
 }
 /** Read back the stored nodes so the result sheet reports what is really there. */
@@ -223,6 +244,217 @@ async function describeResult() {
         ui.resultList.textContent = `读取已存照片失败：${errorMessage(error)}`;
     }
 }
+/** Vertical field of view of the on-page panorama viewer, in degrees. */
+const PANO_VIEW_FOV = 65;
+const PANO_WIDTH = 2048;
+const STITCH_DECODE_LONG_SIDE = 1024;
+let panoCanvas = null;
+let panoYaw = 0;
+let panoPitch = 0;
+let panoDrag = null;
+let stitching = false;
+function resetPanoPanel() {
+    panoCanvas = null;
+    panoDrag = null;
+    panoYaw = 0;
+    panoPitch = 0;
+    stitching = false;
+    ui.panoViewWrap.classList.add('hidden');
+    ui.btnDownloadPano.classList.add('hidden');
+    ui.btnStitch.disabled = false;
+    ui.panoBadge.textContent = '拖动查看';
+}
+/** Decode one stored JPEG, downscaled to about 1k on the long side. */
+async function decodeShot(blob) {
+    let width = 0;
+    let height = 0;
+    let source;
+    let release = null;
+    if (typeof createImageBitmap === 'function') {
+        const bitmap = await createImageBitmap(blob);
+        width = bitmap.width;
+        height = bitmap.height;
+        source = bitmap;
+        release = () => bitmap.close();
+    }
+    else {
+        const url = URL.createObjectURL(blob);
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        width = image.naturalWidth;
+        height = image.naturalHeight;
+        source = image;
+        release = () => URL.revokeObjectURL(url);
+    }
+    try {
+        const scale = Math.min(1, STITCH_DECODE_LONG_SIDE / Math.max(width, height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(2, Math.round(width * scale));
+        canvas.height = Math.max(2, Math.round(height * scale));
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        if (!context)
+            throw new Error('无法创建解码画布');
+        context.drawImage(source, 0, 0, canvas.width, canvas.height);
+        return context.getImageData(0, 0, canvas.width, canvas.height);
+    }
+    finally {
+        release?.();
+    }
+}
+/** Stitch every stored shot into an equirectangular canvas, on this device. */
+async function generatePano() {
+    if (stitching || !session.finished)
+        return;
+    stitching = true;
+    ui.btnStitch.disabled = true;
+    ui.panoBadge.textContent = '读取照片…';
+    try {
+        const metas = await storage.shotMeta(session.id);
+        metas.sort((left, right) => left.nodeIndex - right.nodeIndex);
+        if (metas.length === 0)
+            throw new Error('本次会话没有已存照片');
+        const accumulator = new PanoAccumulator({ width: PANO_WIDTH, longFov: planner.longFov });
+        let done = 0;
+        for (const meta of metas) {
+            try {
+                const shot = await storage.loadShot(meta);
+                accumulator.add({ meta, image: await decodeShot(shot.blob) });
+            }
+            catch (error) {
+                log(`全景：跳过节点 ${meta.nodeIndex + 1}（${errorMessage(error)}）`);
+            }
+            done += 1;
+            ui.panoBadge.textContent = `拼接 ${done}/${metas.length}`;
+            // Let the sheet repaint between shots; decoding is the slow part.
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        const result = accumulator.finish();
+        if (result.used === 0)
+            throw new Error('没有可用的照片');
+        const canvas = document.createElement('canvas');
+        canvas.width = result.width;
+        canvas.height = result.height;
+        const context = canvas.getContext('2d');
+        if (!context)
+            throw new Error('无法创建全景画布');
+        context.putImageData(new ImageData(result.pixels, result.width, result.height), 0, 0);
+        panoCanvas = canvas;
+        panoYaw = 0;
+        panoPitch = 0;
+        ui.panoViewWrap.classList.remove('hidden');
+        ui.btnDownloadPano.classList.remove('hidden');
+        ui.panoBadge.textContent = `${(result.coverage * 100).toFixed(0)}% 覆盖 · 拖动查看`;
+        drawPanoView();
+        log(`全景完成：${result.width}×${result.height}，${result.used} 张，` +
+            `覆盖 ${(result.coverage * 100).toFixed(0)}%` +
+            (result.skipped ? `，跳过 ${result.skipped} 张` : ''));
+        if (result.coverage < 0.6)
+            log('全景覆盖率偏低：可能有些方向没有拍到');
+    }
+    catch (error) {
+        log(`生成全景失败：${errorMessage(error)}`);
+        ui.panoBadge.textContent = '生成失败，可以重试';
+    }
+    finally {
+        stitching = false;
+        ui.btnStitch.disabled = false;
+    }
+}
+/** Draw the viewport window of the equirect panorama; drag moves it. */
+function drawPanoView() {
+    if (!panoCanvas)
+        return;
+    const canvas = ui.panoView;
+    const cssWidth = canvas.clientWidth;
+    const cssHeight = canvas.clientHeight;
+    if (!cssWidth || !cssHeight)
+        return;
+    const dpr = window.devicePixelRatio || 1;
+    const pixelWidth = Math.max(1, Math.round(cssWidth * dpr));
+    const pixelHeight = Math.max(1, Math.round(cssHeight * dpr));
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+    }
+    const context = canvas.getContext('2d');
+    if (!context)
+        return;
+    context.fillStyle = '#111';
+    context.fillRect(0, 0, pixelWidth, pixelHeight);
+    const source = panoCanvas;
+    const ppd = pixelHeight / PANO_VIEW_FOV;
+    const viewDegrees = Math.min(180, pixelWidth / ppd);
+    const srcHeight = Math.min(source.height, (PANO_VIEW_FOV / 180) * source.height);
+    const srcWidth = (viewDegrees / 360) * source.width;
+    const srcY = Math.max(0, Math.min(source.height - srcHeight, ((90 - (panoPitch + PANO_VIEW_FOV / 2)) / 180) * source.height));
+    const srcX = ((((panoYaw - viewDegrees / 2 + 180) / 360) * source.width) +
+        source.width) % source.width;
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    if (srcX + srcWidth <= source.width) {
+        context.drawImage(source, srcX, srcY, srcWidth, srcHeight, 0, 0, pixelWidth, pixelHeight);
+    }
+    else {
+        // Wrap across the 180th meridian: draw the two halves separately.
+        const firstWidth = source.width - srcX;
+        const firstDrawn = (firstWidth / srcWidth) * pixelWidth;
+        context.drawImage(source, srcX, srcY, firstWidth, srcHeight, 0, 0, firstDrawn, pixelHeight);
+        context.drawImage(source, 0, srcY, srcWidth - firstWidth, srcHeight, firstDrawn, 0, pixelWidth - firstDrawn, pixelHeight);
+    }
+}
+function panoPointerDown(event) {
+    if (!panoCanvas)
+        return;
+    panoDrag = { x: event.clientX, y: event.clientY, yaw: panoYaw, pitch: panoPitch };
+    ui.panoView.setPointerCapture(event.pointerId);
+    ui.panoView.style.cursor = 'grabbing';
+}
+function panoPointerMove(event) {
+    if (!panoDrag)
+        return;
+    const dpr = window.devicePixelRatio || 1;
+    const ppd = (ui.panoView.height / dpr) / PANO_VIEW_FOV;
+    const limit = 90 - PANO_VIEW_FOV / 2;
+    panoYaw = ((panoDrag.yaw - (event.clientX - panoDrag.x) / ppd + 540) % 360 + 360) % 360 - 180;
+    panoPitch = Math.max(-limit, Math.min(limit, panoDrag.pitch + (event.clientY - panoDrag.y) / ppd));
+    drawPanoView();
+}
+function panoPointerUp(event) {
+    panoDrag = null;
+    ui.panoView.style.cursor = '';
+    if (ui.panoView.hasPointerCapture(event.pointerId)) {
+        ui.panoView.releasePointerCapture(event.pointerId);
+    }
+}
+ui.btnStitch.addEventListener('click', () => { void generatePano(); });
+ui.btnDownloadPano.addEventListener('click', () => {
+    if (!panoCanvas)
+        return;
+    panoCanvas.toBlob((blob) => {
+        if (!blob) {
+            log('导出全景失败：编码为空');
+            return;
+        }
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${session.id}-pano.jpg`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        log(`全景图已导出：${(blob.size / 1024 / 1024).toFixed(1)} MB`);
+    }, 'image/jpeg', 0.9);
+});
+ui.panoView.addEventListener('pointerdown', panoPointerDown);
+ui.panoView.addEventListener('pointermove', panoPointerMove);
+ui.panoView.addEventListener('pointerup', panoPointerUp);
+ui.panoView.addEventListener('pointercancel', panoPointerUp);
+ui.panoView.addEventListener('pointerleave', (event) => {
+    if (panoDrag)
+        panoPointerUp(event);
+});
+window.addEventListener('resize', () => drawPanoView());
+window.addEventListener('orientationchange', () => setTimeout(drawPanoView, 250));
 /** Release the camera and sensors so iOS drops the green indicator. */
 function stopHardware() {
     camera.stop();
@@ -240,6 +472,7 @@ function debugInfo() {
         `ua: ${navigator.userAgent}`,
         `secure: ${window.isSecureContext}`,
         `viewport: ${innerWidth}x${innerHeight} dpr=${devicePixelRatio}`,
+        `screen: angle=${screenAngle()} type=${typeof screen === 'undefined' ? 'n/a' : screen.orientation?.type ?? 'n/a'}`,
         `session: ${JSON.stringify(session)}`,
         `phase: ${controller.phase}, target: ${controller.target?.index ?? 'none'}`,
         `camera devices: ${JSON.stringify(camera.devices)}`,
@@ -252,6 +485,7 @@ function debugInfo() {
         `raw: alpha=${sensors.attitude.alpha.toFixed(1)} beta=${sensors.attitude.beta.toFixed(1)} gamma=${sensors.attitude.gamma.toFixed(1)}`,
         `permissions: orientation=${sensors.orientationPermission} motion=${sensors.motionPermission}`,
         `planner: longFov=${planner.longFov} total=${planner.total} projection=perspective`,
+        `pano: ${panoCanvas ? `${panoCanvas.width}x${panoCanvas.height}` : 'none'}, stitching=${stitching}`,
         `nodes: ${JSON.stringify(planner.nodes)}`,
         `logs:\n${ui.debugLog.textContent}`,
     ].join('\n');
@@ -271,6 +505,11 @@ async function populateCameras() {
         log(`默认选中：${preferred.label}`);
     }
 }
+/** Console only, never in the visible log: a failed open can carry device info. */
+function consoleOnly(message) {
+    if (typeof console !== 'undefined')
+        console.log(`[pano] ${message}`);
+}
 ui.cameraSelect.addEventListener('change', () => {
     if (mode !== 'capturing')
         return;
@@ -281,6 +520,7 @@ ui.cameraSelect.addEventListener('change', () => {
 });
 async function startAll() {
     ui.btnReady.disabled = true;
+    let step = '申请权限';
     try {
         // All permission calls are started before the first await so they remain
         // inside the user gesture on iOS.
@@ -293,13 +533,16 @@ async function startAll() {
         results.forEach((result, index) => {
             log(`${names[index]}：${result.status === 'fulfilled' ? '已授权' : '未授权'}`);
         });
+        step = '枚举摄像头';
         await populateCameras();
+        step = '打开摄像头';
         const preferred = camera.findUltraWide() ?? camera.devices[0] ?? null;
         if (preferred) {
             ui.cameraSelect.value = preferred.deviceId;
             await camera.open(preferred.deviceId);
             log(`使用摄像头：${preferred.label}`);
         }
+        step = '启动传感器';
         sensors.start();
         // Always a fresh session: previously stored photos belong to an earlier,
         // possibly unrelated scene and must never be counted as this panorama.
@@ -307,6 +550,7 @@ async function startAll() {
         session = newSession();
         planner.reset();
         finished = false;
+        resetPanoPanel();
         updateProgress(0);
         ui.setup.classList.add('hidden');
         ui.result.classList.add('hidden');
@@ -315,7 +559,12 @@ async function startAll() {
         log('开始拍摄：0/20');
     }
     catch (error) {
-        log(`无法开始：${errorMessage(error)}`);
+        const message = errorMessage(error);
+        const name = error instanceof Error ? `${error.name}${error instanceof DOMException ? `(${error.name})` : ''}` : typeof error;
+        // Report which step failed: "无法开始" alone gave no hint whether it was
+        // permission, enumeration or the camera open.
+        log(`无法开始（${step}）：${message}`);
+        consoleOnly(`无法开始（${step}）：${name}: ${message}`);
         setMode('setup');
         ui.setup.classList.remove('hidden');
         stopHardware();

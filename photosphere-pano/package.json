@@ -11,7 +11,8 @@
     "watch": "tsc -p tsconfig.json --watch",
     "check:dom": "node scripts/check-dom.mjs",
     "check:planner": "node scripts/check-planner.mjs",
-    "check:capture": "node scripts/check-capture.mjs"
+    "check:capture": "node scripts/check-capture.mjs",
+    "check:stitch": "node scripts/check-stitch.mjs"
   },
   "devDependencies": {
     "typescript": "^5.9.0"

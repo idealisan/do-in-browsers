@@ -24,7 +24,7 @@ export function viewDirection(alpha, beta, gamma) {
  * (looking up you almost always roll a little) leaves the dots sliding
  * diagonally across the picture while you tilt.
  */
-export function cameraBasis(alpha, beta, gamma) {
+export function cameraBasis(alpha, beta, gamma, screenAngleDeg = 0) {
     const a = alpha * Math.PI / 180;
     const b = beta * Math.PI / 180;
     const g = gamma * Math.PI / 180;
@@ -44,7 +44,41 @@ export function cameraBasis(alpha, beta, gamma) {
         y: -(sa * sg - ca * sb * cg),
         z: -(cb * cg),
     };
-    return { right, up, forward };
+    // The preview and the saved still are rotated with the interface, while the
+    // raw orientation describes the device. `screenAngleDeg` is the device's
+    // rotation (counter-clockwise, 0/90/180/270); rotating the image axes by it
+    // keeps the dots on the right side of the screen in landscape.
+    const angle = ((screenAngleDeg % 360) + 360) % 360;
+    if (angle === 0)
+        return { right, up, forward };
+    const t = angle * Math.PI / 180;
+    const ct = Math.cos(t), st = Math.sin(t);
+    return {
+        right: {
+            x: right.x * ct - up.x * st,
+            y: right.y * ct - up.y * st,
+            z: right.z * ct - up.z * st,
+        },
+        up: {
+            x: right.x * st + up.x * ct,
+            y: right.y * st + up.y * ct,
+            z: right.z * st + up.z * ct,
+        },
+        forward,
+    };
+}
+/**
+ * Interface rotation in degrees, counter-clockwise. iOS still reports the
+ * legacy `window.orientation`, which is the value the camera frame follows;
+ * the standard API is the fallback elsewhere.
+ */
+export function screenAngle() {
+    const legacy = window.orientation;
+    if (typeof legacy === 'number' && Number.isFinite(legacy)) {
+        return ((legacy % 360) + 360) % 360;
+    }
+    const angle = typeof screen === 'undefined' ? undefined : screen.orientation?.angle;
+    return typeof angle === 'number' ? ((angle % 360) + 360) % 360 : 0;
 }
 function emptyAttitude() {
     return {
@@ -183,7 +217,7 @@ export class SensorTracker {
     }
     /** Camera screen axes in world space, including the phone's roll. */
     basis() {
-        return cameraBasis(this.attitude.alpha, this.attitude.beta, this.attitude.gamma);
+        return cameraBasis(this.attitude.alpha, this.attitude.beta, this.attitude.gamma, screenAngle());
     }
     rotationMagnitude() {
         const rate = this.attitude.rotationRate;

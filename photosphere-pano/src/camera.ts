@@ -70,23 +70,37 @@ export class Camera {
 
   async open(deviceId: string): Promise<void> {
     this.stop();
+    // Ask for a portrait frame when the page is portrait. A hard-coded 4:3
+    // landscape frame gets cropped by the tall preview box and the visible
+    // field shrinks to roughly 50° across, which makes aiming at the next
+    // node nearly impossible. iOS honours the aspect it supports best.
+    const portrait = typeof innerWidth === 'number' && typeof innerHeight === 'number'
+      ? innerHeight >= innerWidth
+      : true;
+    const width = portrait ? 3024 : 4032;
+    const height = portrait ? 4032 : 3024;
     const attempts = [
       {
         deviceId: { exact: deviceId },
-        width: { ideal: 4032 },
-        height: { ideal: 3024 },
+        width: { ideal: width },
+        height: { ideal: height },
+        aspectRatio: { ideal: width / height },
       },
       { deviceId: { exact: deviceId } },
     ];
     let stream: MediaStream | null = null;
+    let failure: string | null = null;
     for (const video of attempts) {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
         break;
       } catch (error) {
-        this.log(`打开失败：${(error as Error).name}`);
+        // Log once: the second attempt repeats the same failure, and two
+        // identical lines read like a retry that succeeded.
+        failure ??= (error as Error).name || 'Error';
       }
     }
+    if (failure) this.log(`打开失败：${failure}`);
     if (!stream) throw new Error('无法打开摄像头');
 
     this.stream = stream;
@@ -103,9 +117,15 @@ export class Camera {
       width?: { max?: number };
       height?: { max?: number };
     };
-    const width = caps.width?.max;
-    const height = caps.height?.max;
+    let width = caps.width?.max;
+    let height = caps.height?.max;
     if (!width || !height) return;
+    // Capabilities report the sensor's native (usually landscape) maximum.
+    // Applying it as-is forces a landscape frame even in portrait, so swap
+    // the pair to keep the screen's aspect.
+    if (typeof innerWidth === 'number' && innerHeight > innerWidth && width > height) {
+      [width, height] = [height, width];
+    }
     try {
       await this.track.applyConstraints({
         width: { ideal: width },

@@ -1,4 +1,4 @@
-import { Planner, angularDistance, PerspectiveProjection, levelBasis, toVector } from '../js/planner.js';
+import { Planner, angularDistance, PerspectiveProjection, displayFocal, levelBasis, preferContain, toVector } from '../js/planner.js';
 import { cameraBasis, viewDirection } from '../js/sensors.js';
 
 const failures = [];
@@ -140,6 +140,65 @@ for (const alpha of [0, 37, 120, 250]) {
   }
 }
 check('姿态基与光轴一致（含横滚组合）', true);
+
+// 8. Screen rotation: the preview and the still follow the interface, while
+//    alpha/beta/gamma describe the device. A landscape (rotated 90° CCW) pose
+//    reports device +X up and +Y west; the image must then be upright again.
+const landscape = cameraBasis(90, 0, -90);
+check('横屏姿态：设备轴 +X 朝天、+Y 朝西',
+  Math.abs(landscape.right.z - 1) < 1e-9 &&
+  Math.abs(landscape.up.x + 1) < 1e-9 &&
+  Math.abs(landscape.forward.y - 1) < 1e-9,
+  JSON.stringify(landscape));
+const landscapeImage = cameraBasis(90, 0, -90, 90);
+check('横屏 90° 后像面 right 朝东、up 朝天',
+  Math.abs(landscapeImage.right.x - 1) < 1e-9 &&
+  Math.abs(landscapeImage.up.z - 1) < 1e-9,
+  JSON.stringify(landscapeImage));
+const landscapeUp = projection.project(
+  { index: -1, yaw: 0, pitch: 30, captured: false }, landscapeImage, width, height,
+);
+check('横屏时地平线上方 30° 仍在画面竖直中线上',
+  Math.abs(landscapeUp.x - width / 2) < 1e-6 && landscapeUp.y < height / 2,
+  `x=${landscapeUp.x.toFixed(1)} y=${landscapeUp.y.toFixed(1)}`);
+const landscapeEast = projection.project(
+  { index: -1, yaw: 30, pitch: 0, captured: false }, landscapeImage, width, height,
+);
+check('横屏时偏东 30° 落在画面右侧',
+  landscapeEast.x > width / 2 && Math.abs(landscapeEast.y - height / 2) < 1e-6,
+  `x=${landscapeEast.x.toFixed(1)} y=${landscapeEast.y.toFixed(1)}`);
+
+// 9. Focal calibration: a 16:9 camera cropped into a 3:4 stage keeps the
+//    preview's pixels-per-degree, so the vertical FOV is the camera's.
+const fovMatches = displayFocal(300, 400, 300, 400, 90);
+check('相机与画布同比例时焦距等于长边焦距',
+  Math.abs(fovMatches - 200) < 1e-9, String(fovMatches));
+const cropped = displayFocal(1600, 900, 300, 400, 90);
+const cropTop = projection.project(
+  { index: -1, yaw: 0, pitch: Math.atan(4.5 / 8) * 180 / Math.PI, captured: false },
+  levelBasis(0, 0), 300, 400, cropped,
+);
+check('16:9 预览裁进 3:4 后 29.4° 仍落在上边缘',
+  Math.abs(cropTop.y) < 1e-6, `y=${cropTop.y.toFixed(2)} focal=${cropped.toFixed(2)}`);
+
+// A letterboxed (contain) frame is never scaled up: the focal stays the frame
+// focal and the visible height is the whole camera height.
+const contained = displayFocal(1600, 900, 300, 400, 90, 'contain');
+// contain: scale = min(300/1600, 400/900) = 0.1875, focal = 800 * 0.1875.
+check('contain 模式下焦距等于相机帧焦距',
+  Math.abs(contained - 150) < 1e-9, String(contained));
+const containTop = projection.project(
+  { index: -1, yaw: 0, pitch: 14.9, captured: false },
+  levelBasis(0, 0), 300, 400, contained,
+);
+check('contain 模式下 14.9° 落在画面内（不是边缘之外）',
+  containTop.visible && containTop.y < 400, `y=${containTop.y.toFixed(1)}`);
+check('横构图帧在竖屏盒里应当改用 contain',
+  preferContain(2560, 1440, 377, 503), 'cover 只剩 50° 横向视野');
+check('同比例帧继续用 cover',
+  !preferContain(3024, 4032, 377, 503), '');
+check('横屏盒配横构图帧继续用 cover',
+  !preferContain(4032, 3024, 900, 520), '');
 
 // A rolled tilt: alpha 0, beta 120, gamma 20 must tilt the image by ~30°.
 const rolledBasis = cameraBasis(0, 120, 20);
