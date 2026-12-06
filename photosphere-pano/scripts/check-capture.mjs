@@ -34,6 +34,7 @@ function makeSensors(initial, speed = 0) {
 function makeController(planner, sensors, options = {}) {
   const shots = [];
   const hints = [];
+  const completions = [];
   let fatal = null;
   const controller = new CaptureController(planner, sensors, {
     onShutter: async (node) => {
@@ -44,10 +45,12 @@ function makeController(planner, sensors, options = {}) {
     onHint: (text) => hints.push(text),
     onFlash: () => {},
     onFatal: (reason) => { fatal = reason; },
+    onComplete: () => { completions.push(Date.now()); },
   });
   return {
     controller,
     shots,
+    completions,
     lastHint: () => hints[hints.length - 1],
     fatal: () => fatal,
   };
@@ -78,7 +81,7 @@ const nadir = planner.nodes.find((node) => node.pitch === -90);
 {
   const sensors = makeSensors({ yaw: 0, pitch: 90 });
   const harness = makeController(planner, sensors);
-  harness.controller.begin(false);
+  harness.controller.begin();
   await run(harness.controller, 1000);
   check('zenith at yaw 0 fires once', harness.shots.length === 1 && harness.shots[0] === zenith.index);
 
@@ -109,7 +112,7 @@ const nadir = planner.nodes.find((node) => node.pitch === -90);
   const anchor = fresh.nodes.find((node) => node.pitch === 0 && node.yaw === 0);
   const sensors = makeSensors({ yaw: anchor.yaw, pitch: anchor.pitch });
   const harness = makeController(fresh, sensors);
-  harness.controller.begin(false);
+  harness.controller.begin();
   await run(harness.controller, 1500);
   const first = harness.shots.length;
   check('horizon aim fires once', first === 1);
@@ -136,7 +139,7 @@ const nadir = planner.nodes.find((node) => node.pitch === -90);
   const fresh = new Planner();
   const sensors = makeSensors({ yaw: 0, pitch: 90 }, 400);
   const harness = makeController(fresh, sensors);
-  harness.controller.begin(false);
+  harness.controller.begin();
   await run(harness.controller, 2000);
   check('fast rotation never fires', harness.shots.length === 0);
   check('hint asks to slow down', harness.lastHint() === '请放慢速度');
@@ -147,7 +150,7 @@ const nadir = planner.nodes.find((node) => node.pitch === -90);
   const fresh = new Planner();
   const sensors = makeSensors({ yaw: 0, pitch: 90 });
   const harness = makeController(fresh, sensors, { fail: true });
-  harness.controller.begin(false);
+  harness.controller.begin();
   // Aim at three different nodes, far enough apart to pass the move gate.
   const spots = fresh.nodes.filter((node) => [0, 8, 14].includes(node.index));
   let fired = 0;
@@ -166,7 +169,7 @@ const nadir = planner.nodes.find((node) => node.pitch === -90);
   const fresh = new Planner();
   const sensors = makeSensors({ yaw: 0, pitch: 90 });
   const harness = makeController(fresh, sensors);
-  harness.controller.begin(false);
+  harness.controller.begin();
   // Alternate between the poles and the equator so every hop is > 25 degrees.
   const order = [...fresh.nodes].sort((a, b) => (a.pitch === 90 ? -1 : b.pitch === 90 ? 1 : 0));
   for (const node of order) {
@@ -181,6 +184,11 @@ const nadir = planner.nodes.find((node) => node.pitch === -90);
     new Set(harness.shots).size === fresh.total,
   );
   check('no node captured twice', harness.shots.length === new Set(harness.shots).size);
+  // The bug behind "100% 但没有任何提示": the last shot never told the UI it
+  // was done, so the session stayed in "拍摄中" forever.
+  check('last shot reports completion once', harness.completions.length === 1);
+  await run(harness.controller, 1500);
+  check('completion is not reported again', harness.completions.length === 1);
 }
 
 // 6. Great-circle distance is yaw-free at the poles.

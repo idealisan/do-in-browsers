@@ -48,8 +48,7 @@ const sensors = new SensorTracker();
 const planner = new Planner();
 const storage = new Storage();
 let mode = 'setup';
-const ACTIVE_SESSION_KEY = 'photosphere-pano.activeSession';
-let currentSessionId = readActiveSession();
+let currentSessionId = newSessionId();
 let session = newSession();
 function newSession() {
     return {
@@ -60,24 +59,15 @@ function newSession() {
         finished: false,
     };
 }
-/** The session id survives an iOS reload, so stored photos can be resumed. */
-function readActiveSession() {
-    try {
-        const stored = localStorage.getItem(ACTIVE_SESSION_KEY);
-        if (stored)
-            return stored;
-    }
-    catch {
-        // Private mode or storage disabled: fall back to a fresh id.
-    }
-    const created = `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    try {
-        localStorage.setItem(ACTIVE_SESSION_KEY, created);
-    }
-    catch {
-        // ignore
-    }
-    return created;
+/**
+ * Every start gets a brand-new session id. Photos already in IndexedDB are
+ * never picked up again: an old session may be a different place, a different
+ * scene or a failed attempt, and silently counting its photos would show a
+ * finished panorama that was never actually shot. A reload therefore starts
+ * from 0/20; the old session's photos stay in their own records.
+ */
+function newSessionId() {
+    return `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 function log(message) {
     const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
@@ -135,6 +125,7 @@ const hooks = {
         ui.setup.classList.remove('hidden');
         log('连续拍照失败，已停止；可查看下方信息后重试');
     },
+    onComplete: () => finish(),
 };
 const controller = new CaptureController(planner, sensors, hooks);
 let flashUntil = 0;
@@ -195,15 +186,42 @@ function loop() {
         controller.tick(Date.now());
     requestAnimationFrame(loop);
 }
+let finished = false;
 function finish() {
+    // onComplete fires once from the controller, but a resumed session and a
+    // second shot racing the same frame could still call in; the sheet must not
+    // be redrawn or the hardware stopped twice.
+    if (finished)
+        return;
+    finished = true;
     session.finished = true;
     void storage.saveSession(session);
     stopHardware();
     setMode('complete');
     ui.result.classList.remove('hidden');
-    ui.resultSummary.textContent = `共 ${planner.capturedCount} 张，${progress().toFixed(0)}% 覆盖`;
-    ui.resultList.textContent = `session: ${session.id}\nready for stitching (next phase)`;
+    ui.resultSummary.textContent =
+        `共 ${planner.capturedCount}/${planner.total} 张，${progress().toFixed(0)}% 覆盖`;
     ui.hint.textContent = '拍摄完成';
+    void describeResult();
+}
+/** Read back the stored nodes so the result sheet reports what is really there. */
+async function describeResult() {
+    try {
+        const metas = await storage.shotMeta(session.id);
+        const indices = metas.map((meta) => meta.nodeIndex).sort((a, b) => a - b);
+        const missing = planner.nodes
+            .filter((node) => !indices.includes(node.index))
+            .map((node) => node.index);
+        ui.resultList.textContent = [
+            `session: ${session.id}`,
+            `已存节点: ${indices.join(', ') || '无'}`,
+            missing.length > 0 ? `缺少节点: ${missing.join(', ')}` : '20 个节点全部已存',
+            '照片保存在浏览器 IndexedDB；拼接与 360° 预览属于下一阶段。',
+        ].join('\n');
+    }
+    catch (error) {
+        ui.resultList.textContent = `读取已存照片失败：${errorMessage(error)}`;
+    }
 }
 /** Release the camera and sensors so iOS drops the green indicator. */
 function stopHardware() {
@@ -283,29 +301,18 @@ async function startAll() {
             log(`使用摄像头：${preferred.label}`);
         }
         sensors.start();
+        // Always a fresh session: previously stored photos belong to an earlier,
+        // possibly unrelated scene and must never be counted as this panorama.
+        currentSessionId = newSessionId();
         session = newSession();
         planner.reset();
-        // Resume a session that iOS reloaded: photos already in IndexedDB stay
-        // captured, so the user never re-shoots a node that is already stored.
-        let resumed = 0;
-        try {
-            const stored = await storage.storedNodes(session.id);
-            for (const index of stored) {
-                planner.markCaptured(index);
-                resumed += 1;
-            }
-        }
-        catch (error) {
-            log(`读取已有拍摄记录失败：${errorMessage(error)}`);
-        }
-        updateProgress(resumed);
+        finished = false;
+        updateProgress(0);
         ui.setup.classList.add('hidden');
         ui.result.classList.add('hidden');
         setMode('capturing');
-        controller.begin(resumed > 0);
-        log(resumed > 0 ? `继续拍摄：已有 ${resumed} 张` : '开始拍摄');
-        if (resumed >= planner.total)
-            finish();
+        controller.begin();
+        log('开始拍摄：0/20');
     }
     catch (error) {
         log(`无法开始：${errorMessage(error)}`);
@@ -354,19 +361,13 @@ ui.btnExport.addEventListener('click', async () => {
     setTimeout(() => URL.revokeObjectURL(url), 2000);
 });
 ui.btnRestart.addEventListener('click', async () => {
-    // A fresh session, so the finished one is not resumed.
+    // Clear this session's photos, then come back to the setup sheet; the next
+    // start creates its own fresh session id anyway.
     try {
         await storage.clearSession(currentSessionId);
     }
     catch (error) {
         log(`清理会话失败：${errorMessage(error)}`);
-    }
-    currentSessionId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    try {
-        localStorage.setItem(ACTIVE_SESSION_KEY, currentSessionId);
-    }
-    catch {
-        // ignore
     }
     location.reload();
 });

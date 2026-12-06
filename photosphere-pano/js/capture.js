@@ -34,15 +34,15 @@ export class CaptureController {
         this.tuning = { ...DEFAULTS, ...tuning };
     }
     /** Enter (or re-enter) the seeking state; used on start and after cancel. */
-    begin(resumed) {
+    begin() {
         this.phase = 'waitingSensor';
         this.stableSince = 0;
         this.lastCaptureAt = 0;
         this.failures = 0;
-        this.hasShot = resumed;
+        this.hasShot = false;
         this.target = null;
         this.chooseTarget();
-        this.hooks.onHint(resumed ? '请转向下一个黄色圆点' : '将相机对准黄色圆点');
+        this.hooks.onHint('将相机对准黄色圆点');
     }
     /** Any preset node can be photographed; the user may skip to a non-adjacent one. */
     alignedNode() {
@@ -165,6 +165,13 @@ export class CaptureController {
             this.lastShotYaw = view.yaw;
             this.lastShotPitch = view.pitch;
             this.phase = 'waitingMove';
+            // The last shot has to end the session explicitly: with every node
+            // captured there is nothing left to aim at, and without this the UI
+            // stayed in "拍摄中" at 100% with no dots and no result sheet.
+            if (this.planner.capturedCount >= this.planner.total) {
+                this.phase = 'waitingSensor';
+                this.hooks.onComplete();
+            }
         }
         catch (error) {
             // The hook has already logged the reason; only recover the state.
