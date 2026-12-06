@@ -129,6 +129,9 @@ export class Camera {
 
   /** Prefer ImageCapture for full-resolution stills; canvas is a fallback. */
   async takePhoto(): Promise<CapturedPhoto> {
+    if (this.video.videoWidth === 0 || this.video.videoHeight === 0) {
+      throw new Error('预览尚未就绪');
+    }
     const width = this.video.videoWidth;
     const height = this.video.videoHeight;
     const ImageCtor = (window as unknown as {
@@ -141,7 +144,7 @@ export class Camera {
         const blob = await capture.takePhoto();
         return { blob, width, height };
       } catch (error) {
-        this.log(`ImageCapture 失败，回退 canvas：${(error as Error).name}`);
+        this.log(`ImageCapture 失败，回退 canvas：${(error as Error).name || error}`);
       }
     }
 

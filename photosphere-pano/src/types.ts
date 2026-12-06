@@ -22,6 +22,7 @@ export interface ShotMeta {
   sessionId: string;
   nodeIndex: number;
   timestamp: number;
+  /** Pose at shutter press. Integer values are the raw alpha/beta/gamma. */
   attitude: Attitude;
   deviceId: string;
   width: number;

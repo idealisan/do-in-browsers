@@ -32,13 +32,14 @@ jobs:
         working-directory: photosphere-pano
         run: npm run check:dom
 
-      - name: Check spherical planner
-        working-directory: photosphere-pano
-        run: npm run check:planner
-
       - name: Build
         working-directory: photosphere-pano
         run: npm run build
+
+      # Geometry checks read the freshly compiled js/, so they run after build.
+      - name: Check spherical planner and projection
+        working-directory: photosphere-pano
+        run: npm run check:planner
 
       - name: Verify committed js matches src
         working-directory: photosphere-pano

@@ -1,24 +1,66 @@
-import { normalizeDegrees } from './sensors.js';
+const DEG = Math.PI / 180;
 /** Great-circle angle between two spherical directions, in degrees. */
 export function angularDistance(yawA, pitchA, yawB, pitchB) {
-    const a = pitchA * Math.PI / 180;
-    const b = pitchB * Math.PI / 180;
-    const delta = normalizeDegrees(yawB - yawA) * Math.PI / 180;
+    const a = pitchA * DEG;
+    const b = pitchB * DEG;
+    const delta = (yawB - yawA) * DEG;
     const dot = Math.cos(a) * Math.cos(b) * Math.cos(delta) + Math.sin(a) * Math.sin(b);
-    const clamped = Math.max(-1, Math.min(1, dot));
-    return Math.acos(clamped) * 180 / Math.PI;
+    return Math.acos(Math.max(-1, Math.min(1, dot))) / DEG;
 }
-/** Builds a spherical shooting grid based on the ultra-wide camera FOV. */
+/** Unit vector for a yaw/pitch pair. */
+export function toVector(yaw, pitch) {
+    const cp = Math.cos(pitch * DEG);
+    return { x: cp * Math.sin(yaw * DEG), y: cp * Math.cos(yaw * DEG), z: Math.sin(pitch * DEG) };
+}
+/**
+ * Pinhole projection into the camera frame. The camera axis (yaw, pitch)
+ * maps to the viewport center; the focal length comes from the horizontal
+ * FOV. Unlike a linear yaw/pitch offset this stays correct near the poles,
+ * where the same yaw difference spans a much smaller on-screen distance.
+ */
+export class PerspectiveProjection {
+    focal;
+    constructor(hFov) {
+        this.focal = (1 / Math.tan(hFov * DEG / 2)) * 0.5;
+    }
+    project(node, yaw, pitch, width, height) {
+        const cy = Math.cos(yaw * DEG), sy = Math.sin(yaw * DEG);
+        const cp = Math.cos(pitch * DEG), sp = Math.sin(pitch * DEG);
+        const target = toVector(node.yaw, node.pitch);
+        // Camera basis: forward, right, up.
+        const fx = cp * sy, fy = cp * cy, fz = sp;
+        const rx = cy, ry = -sy, rz = 0;
+        const ux = -sp * sy, uy = -sp * cy, uz = cp;
+        const forward = target.x * fx + target.y * fy + target.z * fz;
+        const right = target.x * rx + target.y * ry + target.z * rz;
+        const up = target.x * ux + target.y * uy + target.z * uz;
+        const angle = Math.acos(Math.max(-1, Math.min(1, forward))) / DEG;
+        if (forward <= 0.05) {
+            return { x: 0, y: 0, visible: false, angle };
+        }
+        const x = width / 2 + (right / forward) * this.focal * width;
+        const y = height / 2 - (up / forward) * this.focal * width;
+        const margin = 40;
+        const visible = x >= -margin && x <= width + margin && y >= -margin && y <= height + margin;
+        return { x, y, visible, angle };
+    }
+}
+/**
+ * Builds a spherical shooting grid based on the ultra-wide camera FOV.
+ * Nodes are world directions; capture state is kept by the caller.
+ */
 export class Planner {
     nodes = [];
     hFov;
     vFov;
+    projection;
     // Effective FOV after iPhone ultra-wide lens correction: ~100° x 85°
     // (nominal is 108° x 92°, diagonal 120°). ~40% overlap gives 60° x 45°
     // steps, i.e. 6 columns x 4 rows plus the two poles = 26 shots.
     constructor(hFov = 100, vFov = 85, overlap = 0.4) {
         this.hFov = hFov;
         this.vFov = vFov;
+        this.projection = new PerspectiveProjection(hFov);
         // Choose counts that divide 360/180 evenly. A fixed degree step leaves a
         // short remainder near the poles: with 50° rows the last row lands at 85°,
         // only 5° from the zenith node, producing two almost overlapping dots.
@@ -48,13 +90,13 @@ export class Planner {
     }
     get total() { return this.nodes.length; }
     get capturedCount() { return this.nodes.filter((node) => node.captured).length; }
-    nextTarget(heading, pitch) {
+    nextTarget(yaw, pitch) {
         let best = null;
         let bestDistance = Number.POSITIVE_INFINITY;
         for (const node of this.nodes) {
             if (node.captured)
                 continue;
-            const distance = Math.hypot(normalizeDegrees(node.yaw - heading), node.pitch - pitch);
+            const distance = angularDistance(yaw, pitch, node.yaw, node.pitch);
             if (distance < bestDistance) {
                 bestDistance = distance;
                 best = node;
@@ -62,20 +104,11 @@ export class Planner {
         }
         return best;
     }
-    project(node, heading, pitch, width, height) {
-        const yawError = normalizeDegrees(node.yaw - heading);
-        const pitchError = node.pitch - pitch;
-        return {
-            x: width / 2 + (yawError / this.hFov) * width,
-            y: height / 2 - (pitchError / this.vFov) * height,
-            visible: Math.abs(yawError) <= this.hFov * 0.75 &&
-                Math.abs(pitchError) <= this.vFov * 0.75,
-            yawError,
-            pitchError,
-        };
+    project(node, yaw, pitch, width, height) {
+        return this.projection.project(node, yaw, pitch, width, height);
     }
     markCaptured(index) {
-        const node = this.nodes[index];
+        const node = this.nodes.find((candidate) => candidate.index === index);
         if (node)
             node.captured = true;
     }

@@ -114,6 +114,9 @@ export class Camera {
     }
     /** Prefer ImageCapture for full-resolution stills; canvas is a fallback. */
     async takePhoto() {
+        if (this.video.videoWidth === 0 || this.video.videoHeight === 0) {
+            throw new Error('预览尚未就绪');
+        }
         const width = this.video.videoWidth;
         const height = this.video.videoHeight;
         const ImageCtor = window.ImageCapture;
@@ -124,7 +127,7 @@ export class Camera {
                 return { blob, width, height };
             }
             catch (error) {
-                this.log(`ImageCapture 失败，回退 canvas：${error.name}`);
+                this.log(`ImageCapture 失败，回退 canvas：${error.name || error}`);
             }
         }
         const canvas = document.createElement('canvas');

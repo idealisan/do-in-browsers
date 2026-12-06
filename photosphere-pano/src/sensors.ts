@@ -2,15 +2,18 @@ import type { Attitude } from './types.js';
 
 type PermissionResult = 'granted' | 'denied' | 'prompt' | string;
 
+/** World-space direction. Earth frame: X east, Y north, Z up. */
+export interface Direction {
+  yaw: number;
+  pitch: number;
+}
+
 /**
  * Derive where the rear camera is actually pointing from the full W3C device
  * orientation. The rotation is Rz(alpha) * Rx(beta) * Ry(gamma); the rear
- * camera looks along device -Z. Earth frame: X east, Y north, Z up.
+ * camera looks along device -Z.
  */
-export function viewDirection(alpha: number, beta: number, gamma: number): {
-  yaw: number;
-  pitch: number;
-} {
+export function viewDirection(alpha: number, beta: number, gamma: number): Direction {
   const a = alpha * Math.PI / 180;
   const b = beta * Math.PI / 180;
   const g = gamma * Math.PI / 180;
@@ -40,6 +43,8 @@ export class SensorTracker {
   orientationPermission = 'unknown';
   motionPermission = 'unknown';
   listening = false;
+  /** Orientation listening alone; motion may be denied or silent. */
+  orientationListening = false;
   onUpdate: ((attitude: Attitude) => void) | null = null;
   angularSpeed = 0;
   private viewPitchValue = 0;
@@ -80,11 +85,11 @@ export class SensorTracker {
       ...this.attitude,
       heading,
       alpha,
-      beta: event.beta ?? 0,
-      gamma: event.gamma ?? 0,
+      beta,
+      gamma,
       compass,
       accuracy,
-      timestamp: Date.now(),
+      timestamp: now,
     };
     this.emit();
   };
@@ -98,7 +103,9 @@ export class SensorTracker {
         ? [rate.alpha ?? 0, rate.beta ?? 0, rate.gamma ?? 0] : null,
       acceleration: acceleration
         ? [acceleration.x ?? 0, acceleration.y ?? 0, acceleration.z ?? 0] : null,
-      timestamp: Date.now(),
+      // Only the motion fields are fresh; the pose keeps its own timestamp so
+      // a missing orientation stream cannot look like a fresh pose.
+      timestamp: this.attitude.timestamp,
     };
     this.emit();
   };
@@ -147,6 +154,7 @@ export class SensorTracker {
     window.addEventListener('deviceorientation', this.onOrientation, true);
     window.addEventListener('devicemotion', this.onMotion, true);
     this.listening = true;
+    this.orientationListening = true;
   }
 
   stop(): void {
@@ -154,13 +162,24 @@ export class SensorTracker {
     window.removeEventListener('deviceorientation', this.onOrientation, true);
     window.removeEventListener('devicemotion', this.onMotion, true);
     this.listening = false;
+    this.orientationListening = false;
     this.lastAt = 0;
     this.angularSpeed = 0;
+  }
+
+  /** True when an orientation sample arrived within the freshness window. */
+  orientationFresh(windowMs = 1200): boolean {
+    return this.orientationListening && this.attitude.timestamp > 0 &&
+      Date.now() - this.attitude.timestamp < windowMs;
   }
 
   /** Rear-camera pitch in degrees; positive means pointing above horizon. */
   pitch(): number {
     return this.viewPitchValue;
+  }
+
+  view(): Direction {
+    return { yaw: this.attitude.heading, pitch: this.viewPitchValue };
   }
 
   rotationMagnitude(): number {
