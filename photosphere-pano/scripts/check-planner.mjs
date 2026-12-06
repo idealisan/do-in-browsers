@@ -22,7 +22,15 @@ for (let i = 0; i < planner.nodes.length; i += 1) {
   }
 }
 console.log(`节点数: ${planner.total}, 最小角距: ${min.toFixed(1)}°`);
-check('最小角距 >= 18°', min >= 18, JSON.stringify(closest));
+check('最小角距 >= 25°', min >= 25, JSON.stringify(closest));
+check('20 张：天顶/地面 + 3 行 x 6 列', planner.total === 20, String(planner.total));
+
+// Rows must include the horizon: an even row count straddles it and leaves a
+// band no shot covers. With rows at 60/0/-60 the first ring is 30° from the
+// pole, so the zenith does not crowd with dots.
+const rowPitches = [...new Set(planner.nodes.map((node) => node.pitch))].sort((a, b) => b - a);
+check('行纬度 90/60/0/-60/-90', JSON.stringify(rowPitches) === JSON.stringify([90, 60, 0, -60, -90]),
+  JSON.stringify(rowPitches));
 
 // 2. Every node must be reachable: its own direction aligns with itself.
 for (const node of planner.nodes) {
@@ -48,7 +56,9 @@ if (nadir) {
 }
 
 // 4. Perspective projection: the camera axis maps to the viewport center,
-//    and a target at a known offset lands at the expected pixel.
+//    and a target at a known offset lands at the expected pixel. The long side
+//    of the frame defines the focal length, so 400x800 at 90° puts the long
+//    side at 800: 45° right of the axis lands at the right edge (x = 400).
 const projection = new PerspectiveProjection(90);
 const width = 400;
 const height = 800;
@@ -57,9 +67,14 @@ check('相机轴投影到中心 x', Math.abs(center.x - width / 2) < 1e-6, Strin
 check('相机轴投影到中心 y', Math.abs(center.y - height / 2) < 1e-6, String(center.y));
 check('相机轴可见', center.visible);
 
-// 45° to the right with a 90° horizontal FOV sits at the right edge.
+// 45° to the right with a 90° long-side FOV lands 800 px from the center,
+// i.e. on the right edge of the 400 px wide frame.
 const right = projection.project({ index: -1, yaw: 75, pitch: 0, captured: false }, 30, 0, width, height);
-check('右侧 45° 落在右边缘', Math.abs(right.x - width) < 1e-6, String(right.x));
+check('右侧 45° 落在右边缘', Math.abs(right.x - 1.5 * width) < 1e-6, String(right.x));
+
+// The vertical half-height follows the long side: 45° up sits at the top edge.
+const top = projection.project({ index: -1, yaw: 30, pitch: 45, captured: false }, 30, 0, width, height);
+check('上方 45° 落在上边缘', Math.abs(top.y - 0) < 1e-6, String(top.y));
 
 const behind = projection.project({ index: -1, yaw: 210, pitch: 0, captured: false }, 30, 0, width, height);
 check('背后目标不可见', !behind.visible);

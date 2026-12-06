@@ -14,14 +14,21 @@ export function toVector(yaw, pitch) {
 }
 /**
  * Pinhole projection into the camera frame. The camera axis (yaw, pitch)
- * maps to the viewport center; the focal length comes from the horizontal
- * FOV. Unlike a linear yaw/pitch offset this stays correct near the poles,
- * where the same yaw difference spans a much smaller on-screen distance.
+ * maps to the viewport center. Unlike a linear yaw/pitch offset this stays
+ * correct near the poles, where the same yaw difference spans a much smaller
+ * on-screen distance.
+ *
+ * The focal length comes from the long side of the preview: in portrait that
+ * is the vertical FOV, in landscape the horizontal one. Using the horizontal
+ * FOV unconditionally squeezes the short side to about 60° in portrait, which
+ * shrinks the ring of dots around the poles on screen.
  */
 export class PerspectiveProjection {
+    longFov;
     focal;
-    constructor(hFov) {
-        this.focal = (1 / Math.tan(hFov * DEG / 2)) * 0.5;
+    constructor(longFov) {
+        this.longFov = longFov;
+        this.focal = (1 / Math.tan(longFov * DEG / 2)) * 0.5;
     }
     project(node, yaw, pitch, width, height) {
         const cy = Math.cos(yaw * DEG), sy = Math.sin(yaw * DEG);
@@ -38,43 +45,49 @@ export class PerspectiveProjection {
         if (forward <= 0.05) {
             return { x: 0, y: 0, visible: false, angle };
         }
-        const x = width / 2 + (right / forward) * this.focal * width;
-        const y = height / 2 - (up / forward) * this.focal * width;
+        // The long side of the viewport defines the focal length; the short side
+        // then follows from the aspect ratio, which is what a camera does.
+        const longSide = Math.max(width, height);
+        const x = width / 2 + (right / forward) * this.focal * longSide;
+        const y = height / 2 - (up / forward) * this.focal * longSide;
         const margin = 40;
         const visible = x >= -margin && x <= width + margin && y >= -margin && y <= height + margin;
         return { x, y, visible, angle };
     }
 }
+/** Row latitudes for the ultra-wide: upper ring, horizon, lower ring. */
+const ROW_PITCHES = [60, 0, -60];
 /**
  * Builds a spherical shooting grid based on the ultra-wide camera FOV.
  * Nodes are world directions; capture state is kept by the caller.
  */
 export class Planner {
     nodes = [];
-    hFov;
-    vFov;
+    /** FOV of the preview's long side (vertical in portrait). */
+    longFov;
     projection;
-    // Effective FOV after iPhone ultra-wide lens correction: ~100° x 85°
-    // (nominal is 108° x 92°, diagonal 120°). ~40% overlap gives 60° x 45°
-    // steps, i.e. 6 columns x 4 rows plus the two poles = 26 shots.
-    constructor(hFov = 100, vFov = 85, overlap = 0.4) {
-        this.hFov = hFov;
-        this.vFov = vFov;
-        this.projection = new PerspectiveProjection(hFov);
-        // Choose counts that divide 360/180 evenly. A fixed degree step leaves a
-        // short remainder near the poles: with 50° rows the last row lands at 85°,
-        // only 5° from the zenith node, producing two almost overlapping dots.
-        const yawColumns = Math.max(3, Math.round(360 / (hFov * (1 - overlap))));
-        const pitchRows = Math.max(2, Math.round(180 / (vFov * (1 - overlap))));
+    // The ultra-wide's long side is ~95° after lens correction (nominal
+    // 108°x92°, diagonal 120°); the short side is ~75°. 6 columns x 3 rows plus
+    // the two poles = 20 shots. Rows at 60°/0°/-60° put the ring around each
+    // pole 30° away instead of 22.5°, so the poles no longer crowd with dots;
+    // 6 columns leave ~15° of side overlap.
+    constructor(longFov = 95) {
+        this.longFov = longFov;
+        this.projection = new PerspectiveProjection(longFov);
+        // Rows go through the zenith, the equator and the nadir, 60° apart for the
+        // ultra-wide: that keeps every hop equal (30°) instead of crowding a ring
+        // next to the poles, and one row covers the horizon. Deriving the row
+        // count from the FOV lands on 4 and leaves a 13° band around the equator
+        // that no shot covers. Six columns keep the step at 60°, which is the
+        // coarsest count that still covers the horizon with a 75° short side.
+        const yawColumns = 6;
         const yawStep = 360 / yawColumns;
-        const pitchStep = 180 / pitchRows;
         const minSeparation = 18;
         const candidates = [
             { yaw: 0, pitch: 90 },
             { yaw: 0, pitch: -90 },
         ];
-        for (let row = 0; row < pitchRows; row += 1) {
-            const pitch = -90 + pitchStep / 2 + row * pitchStep;
+        for (const pitch of ROW_PITCHES) {
             for (let column = 0; column < yawColumns; column += 1) {
                 candidates.push({ yaw: column * yawStep, pitch });
             }

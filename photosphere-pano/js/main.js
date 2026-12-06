@@ -215,7 +215,7 @@ function debugInfo() {
         `view: yaw=${sensors.attitude.heading.toFixed(1)} pitch=${sensors.pitch().toFixed(1)} compass=${sensors.attitude.compass ?? 'n/a'}`,
         `raw: alpha=${sensors.attitude.alpha.toFixed(1)} beta=${sensors.attitude.beta.toFixed(1)} gamma=${sensors.attitude.gamma.toFixed(1)}`,
         `permissions: orientation=${sensors.orientationPermission} motion=${sensors.motionPermission}`,
-        `planner: hFov=${planner.hFov} vFov=${planner.vFov} total=${planner.total} projection=perspective`,
+        `planner: longFov=${planner.longFov} total=${planner.total} projection=perspective`,
         `nodes: ${JSON.stringify(planner.nodes)}`,
         `logs:\n${ui.debugLog.textContent}`,
     ].join('\n');
