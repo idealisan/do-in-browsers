@@ -8,7 +8,8 @@
     "build": "tsc -p tsconfig.json",
     "check:dom": "node scripts/check-dom.mjs",
     "check:planner": "node scripts/check-planner.mjs",
-    "watch": "tsc -p tsconfig.json --watch"
+    "watch": "tsc -p tsconfig.json --watch",
+    "check:capture": "node scripts/check-capture.mjs"
   },
   "devDependencies": {
     "typescript": "^5.9.0"

@@ -1,28 +1,21 @@
 import { Camera } from './camera.js';
-import { Planner, angularDistance } from './planner.js';
+import { CaptureController } from './capture.js';
+import type { CaptureHooks } from './capture.js';
+import { errorMessage } from './errors.js';
+import { persistShot, withTimeout } from './imaging.js';
+import { Planner } from './planner.js';
 import { SensorTracker } from './sensors.js';
+import type { Direction } from './sensors.js';
 import { Storage } from './storage.js';
-import type { Attitude, CaptureSession, ShotMeta, TargetNode } from './types.js';
+import type { CaptureSession, ShotMeta, TargetNode } from './types.js';
 
 type Mode = 'setup' | 'capturing' | 'paused' | 'complete';
-type Phase = 'waitingSensor' | 'seeking' | 'capturing' | 'waitingMove';
 
-/** Align tolerance in degrees, measured as great-circle distance. */
-const ALIGN_DEGREES = 12;
-/** Must rotate this far from the last shot before the next one can fire. */
-const MOVE_DEGREES = 25;
-/**
- * Angular speed (deg/s) above which the device counts as moving. Sensor
- * samples are ~50-60 Hz, so a single hand tremor easily reads as 40-80 deg/s;
- * a phone actually being swung covers 200+ deg/s.
- */
-const STILL_SPEED = 80;
-/**
- * How long the target must stay aligned before the shutter fires. The speed
- * gate keeps a moving phone from shooting, so a shorter hold only trims the
- * dead time between the user stopping and the shutter.
- */
-const HOLD_MS = 300;
+/** Aligned targets are drawn larger than the rest. */
+const ALIGNED_RADIUS = 44;
+const NODE_RADIUS = 18;
+/** A stalled IndexedDB write must surface as a failure, not a hung UI. */
+const STORE_TIMEOUT_MS = 8000;
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -64,15 +57,6 @@ let mode: Mode = 'setup';
 const ACTIVE_SESSION_KEY = 'photosphere-pano.activeSession';
 let currentSessionId = readActiveSession();
 let session: CaptureSession = newSession();
-let target: TargetNode | null = null;
-let stableSince = 0;
-let lastCaptureAt = 0;
-let flashUntil = 0;
-let captureFailures = 0;
-let phase: Phase = 'waitingSensor';
-let lastShotYaw = 0;
-let lastShotPitch = 0;
-let hasShot = false;
 
 function newSession(): CaptureSession {
   return {
@@ -101,27 +85,6 @@ function readActiveSession(): string {
   return created;
 }
 
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message || error.name;
-  if (error && typeof error === 'object') {
-    const record = error as Record<string, unknown>;
-    const name = record.name !== undefined ? String(record.name) : '';
-    const message = record.message !== undefined ? String(record.message) : '';
-    if (name || message) return name && message ? `${name}: ${message}` : (message || name);
-    const code = record.code !== undefined ? String(record.code) : '';
-    if (code) return `错误码 ${code}`;
-    const type = (error as { constructor?: { name?: string } }).constructor?.name;
-    if (type && type !== 'Object') return type;
-    try {
-      const json = JSON.stringify(error);
-      if (json && json !== '{}') return json.slice(0, 200);
-    } catch {
-      // fall through
-    }
-  }
-  return String(error ?? '未知错误');
-}
-
 function log(message: string): void {
   const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
   const line = `[${time}] ${message}`;
@@ -131,217 +94,11 @@ function log(message: string): void {
 
 camera.onLog = log;
 
-function setMode(next: Mode): void {
-  mode = next;
-  ui.status.textContent = next === 'capturing' ? '拍摄中' :
-    next === 'paused' ? '已暂停' : next === 'complete' ? '已完成' : '准备';
-}
-
-function progress(): number {
-  return planner.total === 0 ? 0 : (planner.capturedCount / planner.total) * 100;
-}
-
-function updateProgress(): void {
-  const value = Math.round(progress());
-  ui.progressText.textContent = `${value}%`;
-  session.captured = planner.capturedCount;
-}
-
-function resizeCanvas(): void {
-  const dpr = window.devicePixelRatio || 1;
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
-  if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
-    canvas.width = Math.floor(width * dpr);
-    canvas.height = Math.floor(height * dpr);
-  }
-  context.setTransform(dpr, 0, 0, dpr, 0, 0);
-}
-
-function sensorFresh(): boolean {
-  // Only the orientation stream proves a usable pose; a motion sample alone
-  // must not refresh this, otherwise heading stays at 0 forever.
-  return sensors.orientationFresh();
-}
-
-// Any preset node can be photographed; the user may skip to a non-adjacent one.
-function alignedNode(): TargetNode | null {
-  if (!sensorFresh()) return null;
-  const view = sensors.view();
-  let best: TargetNode | null = null;
-  let bestAngle = ALIGN_DEGREES;
-  for (const node of planner.nodes) {
-    if (node.captured) continue;
-    // Great-circle distance stays meaningful near the zenith and nadir,
-    // where a yaw window would be degenerate.
-    const angle = angularDistance(view.yaw, view.pitch, node.yaw, node.pitch);
-    if (angle <= bestAngle) {
-      bestAngle = angle;
-      best = node;
-    }
-  }
-  return best;
-}
-
-function draw(): void {
-  resizeCanvas();
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
-  context.clearRect(0, 0, width, height);
-
-  if (mode === 'capturing' && sensorFresh()) {
-    const view = sensors.view();
-    const aligned = alignedNode();
-    for (const node of planner.nodes) {
-      if (node.captured) continue;
-      const projected = planner.project(node, view.yaw, view.pitch, width, height);
-      if (!projected.visible) continue;
-      const isAligned = node === aligned;
-      context.beginPath();
-      context.arc(projected.x, projected.y, isAligned ? 44 : 18, 0, Math.PI * 2);
-      context.fillStyle = isAligned ? '#3ddc84' : '#f5a623';
-      context.fill();
-    }
-  }
-
-  if (Date.now() < flashUntil) {
-    context.fillStyle = 'rgba(255,255,255,0.55)';
-    context.fillRect(0, 0, width, height);
-  }
-}
-
-function describeDirection(node: TargetNode): string {
-  const view = sensors.view();
-  const yawError = node.yaw - view.yaw;
-  const pitchError = node.pitch - view.pitch;
-  const horizontal = Math.abs(yawError) > 6
-    ? (yawError > 0 ? '向右旋转' : '向左旋转') : '水平已对准';
-  const vertical = Math.abs(pitchError) > 6
-    ? (pitchError > 0 ? '向上抬手机' : '向下压手机') : '俯仰已对准';
-  const stable = sensors.rotationMagnitude() < STILL_SPEED ? '保持稳定…' : '请放慢速度';
-  return `${horizontal} · ${vertical} · ${stable}`;
-}
-
-function chooseTarget(): void {
-  const view = sensors.view();
-  const next = planner.nextTarget(view.yaw, view.pitch);
-  if (next && next !== target) {
-    target = next;
-    stableSince = 0;
-  }
-}
-
-/** Reject if a promise does not settle in time, with a readable reason. */
-function withTimeout<T>(promise: Promise<T>, ms: number, reason: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(reason)), ms);
-    promise.then(
-      (value) => { clearTimeout(timer); resolve(value); },
-      (error: unknown) => { clearTimeout(timer); reject(error); },
-    );
-  });
-}
-
-/**
- * Write the full-resolution JPEG, falling back to a size-limited copy.
- * WebKit can abort the transaction when a single blob is large, so a failed
- * full-size write is retried smaller instead of losing the shot.
- */
-async function persistShot(
-  meta: ShotMeta,
-  blob: Blob,
-  width: number,
-  height: number,
-): Promise<void> {
-  // WebKit hands ImageCapture.takePhoto() back as a PNG; storing that would
-  // multiply the size of every shot, so re-encode once to JPEG.
-  const stored = blob.type === 'image/jpeg'
-    ? blob
-    : await encodeJpeg(blob, width, height, 1, 0.92);
-  try {
-    await storage.saveShot({ meta, blob: stored });
-    return;
-  } catch (error) {
-    log(`存储完整照片失败（${errorMessage(error)}），改存压缩版本`);
-  }
-  const limited = await limitBlobSize(stored, 3 * 1024 * 1024, width, height);
-  const fallbackMeta: ShotMeta = {
-    ...meta,
-    width: limited.width,
-    height: limited.height,
-  };
-  await storage.saveShot({ meta: fallbackMeta, blob: limited.blob });
-}
-
-/** Decode a still and re-encode it as JPEG at the requested scale/quality. */
-async function encodeJpeg(
-  source: Blob,
-  width: number,
-  height: number,
-  scale: number,
-  quality: number,
-): Promise<Blob> {
-  const url = URL.createObjectURL(source);
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('无法创建 canvas');
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (result) => result ? resolve(result) : reject(new Error('编码失败')),
-        'image/jpeg',
-        quality,
-      );
-    });
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-/** Re-encode a JPEG down to roughly maxBytes or smaller resolution. */
-async function limitBlobSize(
-  blob: Blob,
-  maxBytes: number,
-  width: number,
-  height: number,
-): Promise<{ blob: Blob; width: number; height: number }> {
-  let current = blob;
-  let currentWidth = width;
-  let currentHeight = height;
-  for (const scale of [1, 0.8, 0.6, 0.4]) {
-    for (const quality of [0.9, 0.8, 0.7, 0.6, 0.5, 0.4]) {
-      if (!(scale === 1 && quality === 0.9)) {
-        current = await encodeJpeg(blob, width, height, scale, quality);
-        currentWidth = Math.max(1, Math.round(width * scale));
-        currentHeight = Math.max(1, Math.round(height * scale));
-      }
-      if (current.size <= maxBytes) {
-        return { blob: current, width: currentWidth, height: currentHeight };
-      }
-    }
-  }
-  return { blob: current, width: currentWidth, height: currentHeight };
-}
-
-async function captureNode(node: TargetNode): Promise<void> {
-  if (phase === 'capturing' || node.captured) return;
-  // Lock immediately, before the async photo call, so no other frame can
-  // trigger a second shot while this one is still being taken.
-  phase = 'capturing';
-  target = null;
-  stableSince = 0;
-  ui.hint.textContent = '拍摄中…';
-  // Capture the pose at shutter press; the photo call and the JPEG encode
-  // take long enough that reading sensors afterwards records a moved hand.
-  const shutterAt = Date.now();
-  const pose: Attitude = sensors.snapshot();
-  const view = sensors.view();
+/** Take, encode and store one photo; the controller owns the state machine. */
+async function shutter(node: TargetNode, view: Direction, shutterAt: number): Promise<void> {
+  // Snapshot before any await: the photo round-trip outlives the aim.
+  const pose = sensors.snapshot();
+  pose.heading = view.yaw;
   try {
     const photo = await camera.takePhoto();
     const settings = camera.settings();
@@ -355,104 +112,100 @@ async function captureNode(node: TargetNode): Promise<void> {
       width: photo.width,
       height: photo.height,
     };
-    // A stalled IndexedDB transaction would otherwise leave the UI stuck on
-    // "拍摄中" forever; surface it as a capture failure instead.
     await withTimeout(
-      persistShot(meta, photo.blob, photo.width, photo.height),
-      8000,
+      persistShot(storage, log, meta, photo.blob, photo.width, photo.height),
+      STORE_TIMEOUT_MS,
       '存储超时',
     );
-    planner.markCaptured(node.index);
-    session.captured = planner.capturedCount;
+    session.captured = planner.capturedCount + 1;
     await storage.saveSession(session);
-    // Load immediately: a promise resolved later can be starved by the rAF
-    // loop on WebKit, which would leave the UI stuck on 拍摄中.
-    log(`存储写入完成：node=${node.index}`);
-    flashUntil = Date.now() + 160;
-    lastCaptureAt = Date.now();
-    captureFailures = 0;
-    hasShot = true;
-    lastShotYaw = view.yaw;
-    lastShotPitch = view.pitch;
-    phase = 'waitingMove';
+    // The controller marks the node only after this hook resolves, so count
+    // this shot explicitly instead of reading planner.capturedCount.
     log(`拍摄 ${node.index + 1}/${planner.total}：${photo.width}×${photo.height}`);
-    updateProgress();
-    if (planner.capturedCount >= planner.total) finish();
+    updateProgress(session.captured);
   } catch (error) {
-    captureFailures += 1;
-    lastCaptureAt = Date.now();
-    stableSince = 0;
-    phase = 'waitingMove';
     log(`拍照失败：${errorMessage(error)}`);
-    ui.hint.textContent = '拍照失败，请重新对准';
-    if (captureFailures >= 3) {
-      setMode('paused');
-      stopHardware();
-      ui.setup.classList.remove('hidden');
-      log('连续拍照失败，已停止；可查看下方信息后重试');
-    }
+    throw error;
   }
 }
 
-function movedEnough(): boolean {
-  if (!hasShot) return true;
-  const view = sensors.view();
-  return angularDistance(view.yaw, view.pitch, lastShotYaw, lastShotPitch) >= MOVE_DEGREES;
+const hooks: CaptureHooks = {
+  onShutter: shutter,
+  onTarget: () => { /* the hint and dots are derived from the controller */ },
+  onHint: (text) => { ui.hint.textContent = text; },
+  onFlash: (until) => { flashUntil = until; },
+  onFatal: () => {
+    setMode('paused');
+    stopHardware();
+    ui.setup.classList.remove('hidden');
+    log('连续拍照失败，已停止；可查看下方信息后重试');
+  },
+};
+
+const controller = new CaptureController(planner, sensors, hooks);
+let flashUntil = 0;
+
+function setMode(next: Mode): void {
+  mode = next;
+  ui.status.textContent = next === 'capturing' ? '拍摄中' :
+    next === 'paused' ? '已暂停' : next === 'complete' ? '已完成' : '准备';
 }
 
-function checkAutoCapture(now: number): void {
-  if (mode !== 'capturing') return;
+function progress(): number {
+  return planner.total === 0 ? 0 : (planner.capturedCount / planner.total) * 100;
+}
 
-  if (!sensorFresh()) {
-    phase = 'waitingSensor';
-    ui.hint.textContent = '正在读取方向…';
-    return;
+function updateProgress(captured = planner.capturedCount): void {
+  const value = planner.total === 0 ? 0 : (captured / planner.total) * 100;
+  ui.progressText.textContent = `${Math.round(value)}%`;
+  session.captured = captured;
+}
+
+function resizeCanvas(): void {
+  const dpr = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
   }
-  // A sensor gap, a shot in flight and the post-shot pause all settle here.
-  // Resolve the move gate first, then fall through, so the first fresh frame
-  // already starts the hold timer instead of being thrown away.
-  if (phase === 'waitingSensor' || phase === 'waitingMove') {
-    if (hasShot && !movedEnough()) {
-      phase = 'waitingMove';
-      stableSince = 0;
-      ui.hint.textContent = '请转向下一个黄色圆点';
-      return;
+  context.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function draw(): void {
+  resizeCanvas();
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  context.clearRect(0, 0, width, height);
+
+  if (mode === 'capturing' && sensors.orientationFresh()) {
+    const view = sensors.view();
+    const aligned = controller.alignedNode();
+    for (const node of planner.nodes) {
+      if (node.captured) continue;
+      const projected = planner.project(node, view.yaw, view.pitch, width, height);
+      if (!projected.visible) continue;
+      const isAligned = node === aligned;
+      context.beginPath();
+      context.arc(
+        projected.x, projected.y,
+        isAligned ? ALIGNED_RADIUS : NODE_RADIUS,
+        0, Math.PI * 2,
+      );
+      context.fillStyle = isAligned ? '#3ddc84' : '#f5a623';
+      context.fill();
     }
-    phase = 'seeking';
-    chooseTarget();
-    stableSince = 0;
-  }
-  if (phase === 'capturing') {
-    ui.hint.textContent = '拍摄中…';
-    return;
   }
 
-  // Post-shot cooldown. Freeze the hint here so it keeps pointing at the same
-  // dot while the pause is running.
-  if (now - lastCaptureAt < 500) {
-    ui.hint.textContent = target ? describeDirection(target) : '请转向下一个黄色圆点';
-    return;
+  if (Date.now() < flashUntil) {
+    context.fillStyle = 'rgba(255,255,255,0.55)';
+    context.fillRect(0, 0, width, height);
   }
-  const node = alignedNode();
-  if (!node) {
-    stableSince = 0;
-    ui.hint.textContent = target ? describeDirection(target) : '将相机对准黄色圆点';
-    return;
-  }
-  target = node;
-  const speed = sensors.rotationMagnitude();
-  ui.hint.textContent = speed < STILL_SPEED ? '保持稳定…' : '请放慢速度';
-  if (speed >= STILL_SPEED) {
-    stableSince = 0;
-    return;
-  }
-  if (stableSince === 0) stableSince = now;
-  if (now - stableSince >= HOLD_MS) void captureNode(node);
 }
 
 function loop(): void {
   draw();
-  checkAutoCapture(Date.now());
+  if (mode === 'capturing') controller.tick(Date.now());
   requestAnimationFrame(loop);
 }
 
@@ -481,7 +234,7 @@ function debugInfo(): string {
     `secure: ${window.isSecureContext}`,
     `viewport: ${innerWidth}x${innerHeight} dpr=${devicePixelRatio}`,
     `session: ${JSON.stringify(session)}`,
-    `phase: ${phase}, target: ${target?.index ?? 'none'}`,
+    `phase: ${controller.phase}, target: ${controller.target?.index ?? 'none'}`,
     `camera devices: ${JSON.stringify(camera.devices)}`,
     `camera settings: ${JSON.stringify(camera.settings())}`,
     `camera capabilities: ${JSON.stringify(camera.capabilities())}`,
@@ -560,19 +313,13 @@ async function startAll(): Promise<void> {
     } catch (error) {
       log(`读取已有拍摄记录失败：${errorMessage(error)}`);
     }
-    updateProgress();
+    updateProgress(resumed);
     ui.setup.classList.add('hidden');
     ui.result.classList.add('hidden');
     setMode('capturing');
-    stableSince = 0;
-    lastCaptureAt = 0;
-    captureFailures = 0;
-    phase = 'waitingSensor';
-    hasShot = resumed > 0;
-    target = null;
-    chooseTarget();
+    controller.begin(resumed > 0);
     log(resumed > 0 ? `继续拍摄：已有 ${resumed} 张` : '开始拍摄');
-    if (planner.capturedCount >= planner.total) finish();
+    if (resumed >= planner.total) finish();
   } catch (error) {
     log(`无法开始：${errorMessage(error)}`);
     setMode('setup');
@@ -635,10 +382,12 @@ ui.btnRestart.addEventListener('click', async () => {
   location.reload();
 });
 sensors.onUpdate = () => {
-  if (mode === 'capturing' && target) ui.hint.textContent = describeDirection(target);
+  if (mode === 'capturing' && controller.target) {
+    ui.hint.textContent = controller.describe(controller.target);
+  }
 };
 
-updateProgress();
+updateProgress(0);
 setMode('setup');
 populateCameras().catch((error: unknown) => {
   log(`枚举摄像头失败：${errorMessage(error)}`);

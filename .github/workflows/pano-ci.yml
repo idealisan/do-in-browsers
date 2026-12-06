@@ -41,6 +41,10 @@ jobs:
         working-directory: photosphere-pano
         run: npm run check:planner
 
+      - name: Check capture state machine
+        working-directory: photosphere-pano
+        run: npm run check:capture
+
       - name: Verify committed js matches src
         working-directory: photosphere-pano
         run: git diff --exit-code -- js
