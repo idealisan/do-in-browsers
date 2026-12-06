@@ -55,7 +55,8 @@
   - `DeviceOrientationEvent.requestPermission()` / `DeviceMotionEvent.requestPermission()` 必须分别在用户手势里调用。
   - 黄点投影必须用完整旋转矩阵（Rz(alpha)·Rx(beta)·Ry(gamma)）算出**后置摄像头光轴**的 yaw/pitch；不要直接把 `webkitCompassHeading` 或 `90-beta` 当相机朝向，那描述的是设备轴，会导致黄点移动方向反掉。
   - iPhone 超广角 0.5× 标称水平约 108° / 垂直约 92° / 对角 120°，畸变校正后有效约 100°×85°；按约 40% 重叠取 60°×45° 步进，6 列 × 4 行 + 天顶/地面 = 26 个点。节点最小角距必须 ≥18°，CI 用 `npm run check:planner` 校验。
-- 拍摄主流程：全屏预览 → 球面网格节点投影 → 方向引导 → 进入目标角度并保持稳定约 0.8 秒自动拍照 → 照片与姿态写 IndexedDB。
+- 拍摄主流程：全屏预览 → 球面网格节点投影 → 方向引导 → 进入目标角度并保持稳定约 0.3 秒自动拍照 → 照片与姿态写 IndexedDB。
+- 项目规范与验收标准见 `docs/photosphere-pano/001-项目规范.md`（对准用大圆角距 12°、拍后转离 25°、快门瞬间取姿态、退出释放硬件、IndexedDB 不直接存 Blob 等）。
 - 拼接与 360° 预览是后续阶段，目前完成页只导出原始照片元数据。
 - 本机验证：`cd photosphere-pano && npm run build`；然后用 Safari 打开页面截图检查，必要时通过页面"复制全部调试信息"拿真机数据。
 
