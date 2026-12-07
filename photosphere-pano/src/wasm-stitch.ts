@@ -10,7 +10,7 @@
  */
 import type { Cv } from './cv.js';
 import {
-  basisToMat, filterEdgesByPrior, gridEdges, matMul, matTranspose,
+  basisToMat, gridEdges, matMul, matTranspose,
   optimizeRotations, rotAngleDeg, type Mat3, type MatchEdge,
 } from './align.js';
 import { shotBasis, solveExposure, SAMPLE_GRID, type OverlapSample } from './stitch.js';
@@ -174,15 +174,16 @@ function matchEdges(
   feats: FeatureSet[],
   edges: Array<[number, number]>,
   onProgress?: (m: string) => void,
-): MatchEdge[] {
+): { edges: MatchEdge[]; missing: Array<[number, number]> } {
   const matcher = new cv.BFMatcher(cv.NORM_HAMMING, false);
   const matchMask = new cv.Mat();
   const out: MatchEdge[] = [];
+  const missing: Array<[number, number]> = [];
   for (let e = 0; e < edges.length; e += 1) {
     const [a, b] = edges[e];
     const fa = feats[a];
     const fb = feats[b];
-    if (!fa.des.rows || !fb.des.rows) continue;
+    if (!fa.des.rows || !fb.des.rows) { missing.push([a, b]); continue; }
     const matches = new cv.DMatchVectorVector();
     matcher.knnMatch(fa.des, fb.des, matches, 2, matchMask, false);
     const srcArr: number[] = [];
@@ -199,13 +200,13 @@ function matchEdges(
       dstArr.push(k2.pt.x, k2.pt.y);
     }
     matches.delete();
-    if (srcArr.length < 16) continue;
+    if (srcArr.length < 16) { missing.push([a, b]); continue; }
     const srcM = cv.matFromArray(srcArr.length / 2, 1, cv.CV_32FC2, srcArr);
     const dstM = cv.matFromArray(dstArr.length / 2, 1, cv.CV_32FC2, dstArr);
     const h = cv.findHomography(srcM, dstM, cv.RANSAC, 3.0); // 返回 H（4 参数重载）
     srcM.delete();
     dstM.delete();
-    if (!h || h.rows !== 3) { h?.delete?.(); continue; }
+    if (!h || h.rows !== 3) { h?.delete?.(); missing.push([a, b]); continue; }
     // R_rel = K^-1 * H * K，归一化行列式到 1
     const f = fa.focal;
     // Our pinhole model is u = cx + f*x/z, v = cy - f*y/z: image v grows
@@ -240,7 +241,7 @@ function matchEdges(
   }
   matcher.delete();
   matchMask.delete();
-  return out;
+  return { edges: out, missing };
 }
 
 /** 曝光系数：低分辨率灰度 warp 后在重叠区采样，复用 solveExposure */
@@ -322,8 +323,30 @@ export async function stitchWithWasm(
     const basis = shotBasis(source.meta);
     return basisToMat(basis.right, basis.up, basis.forward);
   });
-  const rawEdges = matchEdges(cv, feats, edges, onProgress);
-  const kept = filterEdgesByPrior(rawEdges, prior, 8);
+  const { edges: rawEdges, missing } = matchEdges(cv, feats, edges, onProgress);
+  let droppedByPrior = 0;
+  for (const e of rawEdges) {
+    const expected = matMul(matTranspose(prior[e.b]), prior[e.a]);
+    if (rotAngleDeg(e.m, expected) > 8) droppedByPrior += 1;
+  }
+  console.log(`[match] rawEdges=${rawEdges.length}/${edges.length} missingFeature=${missing.length} droppedByPrior=${droppedByPrior}`);
+  // 特征不可靠的节点对（极点-赤道等重叠小的对）用陀螺仪先验作为低权重约束，
+  // 保证全图连通，但不拉动优化结果（weight=1 远小于特征边的 weight~100~500）。
+  // 分三档处理：<=8° 正常权重；8-15° 降为弱约束（H 分解有小误差但方向对）；
+  // >15° 判定为误匹配，不加入（避免把极点/赤道节点拉歪）。
+  const kept: MatchEdge[] = [];
+  for (const e of rawEdges) {
+    const expected = matMul(matTranspose(prior[e.b]), prior[e.a]);
+    const d = rotAngleDeg(e.m, expected);
+    if (d > 15) {
+      droppedByPrior += 1;
+      continue;
+    }
+    kept.push({ ...e, weight: d > 8 ? Math.max(1, Math.round(e.weight * 0.2)) : e.weight });
+  }
+  for (const [a, b] of missing) {
+    kept.push({ a, b, m: matMul(matTranspose(prior[b]), prior[a]), weight: 1 });
+  }
   const rotations = optimizeRotations(prior, kept, 200);
   // 相对约束有整体旋转自由度：把结果钉回陀螺仪先验的全局朝向上，否则整张
   // 全景可能偏北几度。节点 0 通常在开拍时已正北附近，锚它即可。
