@@ -52,6 +52,10 @@ jobs:
         working-directory: photosphere-pano
         run: npm run check:stitch
 
+      - name: Check rotation averaging (gyro prior + feature matches)
+        working-directory: photosphere-pano
+        run: npm run check:align
+
       - name: Verify committed js matches src
         working-directory: photosphere-pano
         run: git diff --exit-code -- js
