@@ -2,6 +2,7 @@ import { Camera } from './camera.js';
 import { BUILD_ID, BUILT_AT } from './build-info.js';
 import { CaptureController } from './capture.js';
 import type { CaptureHooks } from './capture.js';
+import { loadCv } from './cv.js';
 import { errorMessage } from './errors.js';
 import { persistShot, withTimeout } from './imaging.js';
 import { Planner, displayFocal, levelBasis, preferContain } from './planner.js';
@@ -9,6 +10,7 @@ import { SensorTracker, screenAngle } from './sensors.js';
 import type { Direction } from './sensors.js';
 import { Storage } from './storage.js';
 import { PanoAccumulator } from './stitch.js';
+import { stitchWithWasm } from './wasm-stitch.js';
 import type { CaptureSession, ShotMeta, TargetNode } from './types.js';
 
 type Mode = 'setup' | 'capturing' | 'paused' | 'complete';
@@ -270,7 +272,7 @@ async function describeResult(): Promise<void> {
       `session: ${session.id}`,
       `已存节点: ${indices.join(', ') || '无'}`,
       missing.length > 0 ? `缺少节点: ${missing.join(', ')}` : '20 个节点全部已存',
-      '照片保存在浏览器 IndexedDB；拼接与 360° 预览属于下一阶段。',
+      '照片保存在浏览器 IndexedDB；下方可生成本地 360° 全景。',
     ].join('\n');
   } catch (error) {
     ui.resultList.textContent = `读取已存照片失败：${errorMessage(error)}`;
@@ -299,8 +301,8 @@ function resetPanoPanel(): void {
   ui.panoBadge.textContent = '拖动查看';
 }
 
-/** Decode one stored JPEG, downscaled to about 1k on the long side. */
-async function decodeShot(blob: Blob): Promise<ImageData> {
+/** Decode one stored JPEG; maxLongSide <= 0 keeps the full resolution. */
+async function decodeShot(blob: Blob, maxLongSide = STITCH_DECODE_LONG_SIDE): Promise<ImageData> {
   let width = 0;
   let height = 0;
   let source: CanvasImageSource;
@@ -322,7 +324,7 @@ async function decodeShot(blob: Blob): Promise<ImageData> {
     release = () => URL.revokeObjectURL(url);
   }
   try {
-    const scale = Math.min(1, STITCH_DECODE_LONG_SIDE / Math.max(width, height));
+    const scale = maxLongSide > 0 ? Math.min(1, maxLongSide / Math.max(width, height)) : 1;
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(2, Math.round(width * scale));
     canvas.height = Math.max(2, Math.round(height * scale));
@@ -335,51 +337,105 @@ async function decodeShot(blob: Blob): Promise<ImageData> {
   }
 }
 
+/** Show a finished equirect panorama in the result sheet and enable download. */
+function showPanoResult(
+  width: number,
+  height: number,
+  pixels: Uint8ClampedArray<ArrayBuffer>,
+  coverage: number,
+): void {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('无法创建全景画布');
+  context.putImageData(new ImageData(pixels, width, height), 0, 0);
+  panoCanvas = canvas;
+  panoYaw = 0;
+  panoPitch = 0;
+  ui.panoViewWrap.classList.remove('hidden');
+  ui.btnDownloadPano.classList.remove('hidden');
+  ui.panoBadge.textContent = `${(coverage * 100).toFixed(0)}% 覆盖 · 拖动查看`;
+  drawPanoView();
+}
+
+/** WASM path: OpenCV feature alignment + warp + multiband blend. */
+async function generatePanoWasm(cv: unknown, metas: ShotMeta[]): Promise<void> {
+  const sources = metas.map((meta) => ({
+    meta,
+    // Full resolution for warping; features are downscaled inside. Decoded
+    // one shot at a time so twenty 12 MP frames never sit in memory at once.
+    loadImage: async () => decodeShot((await storage.loadShot(meta)).blob, 0),
+  }));
+  const result = await stitchWithWasm(cv as never, sources, planner.nodes, {
+    width: PANO_WIDTH,
+    longFov: planner.longFov,
+    onProgress: (message) => { ui.panoBadge.textContent = message; },
+  });
+  showPanoResult(result.width, result.height, result.pixels, result.coverage);
+  log(
+    `全景完成（WASM）：${result.width}×${result.height}，${result.used} 张，` +
+    `覆盖 ${(result.coverage * 100).toFixed(0)}%` +
+    (result.skipped ? `，跳过 ${result.skipped} 张` : '') +
+    `，匹配边 ${result.edgesUsed}/${result.edgesUsed + result.edgesDropped}` +
+    `，姿态最大修正 ${result.maxCorrectionDeg.toFixed(1)}°`,
+  );
+  if (result.coverage < 0.6) log('全景覆盖率偏低：可能有些方向没有拍到');
+}
+
+/** Pure-JS fallback: pose projection without feature matching. */
+async function generatePanoJs(metas: ShotMeta[]): Promise<void> {
+  const accumulator = new PanoAccumulator({ width: PANO_WIDTH, longFov: planner.longFov });
+  let done = 0;
+  for (const meta of metas) {
+    try {
+      const shot = await storage.loadShot(meta);
+      accumulator.add({ meta, image: await decodeShot(shot.blob) });
+    } catch (error) {
+      log(`全景：跳过节点 ${meta.nodeIndex + 1}（${errorMessage(error)}）`);
+    }
+    done += 1;
+    ui.panoBadge.textContent = `拼接 ${done}/${metas.length}`;
+    // Let the sheet repaint between shots; decoding is the slow part.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  const result = accumulator.finish();
+  if (result.used === 0) throw new Error('没有可用的照片');
+  showPanoResult(result.width, result.height, result.pixels, result.coverage);
+  log(
+    `全景完成（纯 JS）：${result.width}×${result.height}，${result.used} 张，` +
+    `覆盖 ${(result.coverage * 100).toFixed(0)}%` +
+    (result.skipped ? `，跳过 ${result.skipped} 张` : ''),
+  );
+  if (result.coverage < 0.6) log('全景覆盖率偏低：可能有些方向没有拍到');
+}
+
 /** Stitch every stored shot into an equirectangular canvas, on this device. */
 async function generatePano(): Promise<void> {
   if (stitching || !session.finished) return;
   stitching = true;
   ui.btnStitch.disabled = true;
-  ui.panoBadge.textContent = '读取照片…';
+  ui.panoBadge.textContent = '准备拼接…';
   try {
     const metas = await storage.shotMeta(session.id);
     metas.sort((left, right) => left.nodeIndex - right.nodeIndex);
     if (metas.length === 0) throw new Error('本次会话没有已存照片');
-    const accumulator = new PanoAccumulator({ width: PANO_WIDTH, longFov: planner.longFov });
-    let done = 0;
-    for (const meta of metas) {
+    // Prefer the OpenCV WASM pipeline: feature alignment fixes compass drift
+    // and the WASM warp/blend is far faster than the pure-JS splat.
+    ui.panoBadge.textContent = '加载拼接引擎…';
+    const cv = await loadCv();
+    if (cv) {
       try {
-        const shot = await storage.loadShot(meta);
-        accumulator.add({ meta, image: await decodeShot(shot.blob) });
+        await generatePanoWasm(cv, metas);
+        return;
       } catch (error) {
-        log(`全景：跳过节点 ${meta.nodeIndex + 1}（${errorMessage(error)}）`);
+        log(`WASM 拼接失败，回退纯 JS：${errorMessage(error)}`);
       }
-      done += 1;
-      ui.panoBadge.textContent = `拼接 ${done}/${metas.length}`;
-      // Let the sheet repaint between shots; decoding is the slow part.
-      await new Promise((resolve) => setTimeout(resolve, 0));
+    } else {
+      log('OpenCV WASM 不可用，使用纯 JS 姿态投影');
     }
-    const result = accumulator.finish();
-    if (result.used === 0) throw new Error('没有可用的照片');
-    const canvas = document.createElement('canvas');
-    canvas.width = result.width;
-    canvas.height = result.height;
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('无法创建全景画布');
-    context.putImageData(new ImageData(result.pixels, result.width, result.height), 0, 0);
-    panoCanvas = canvas;
-    panoYaw = 0;
-    panoPitch = 0;
-    ui.panoViewWrap.classList.remove('hidden');
-    ui.btnDownloadPano.classList.remove('hidden');
-    ui.panoBadge.textContent = `${(result.coverage * 100).toFixed(0)}% 覆盖 · 拖动查看`;
-    drawPanoView();
-    log(
-      `全景完成：${result.width}×${result.height}，${result.used} 张，` +
-      `覆盖 ${(result.coverage * 100).toFixed(0)}%` +
-      (result.skipped ? `，跳过 ${result.skipped} 张` : ''),
-    );
-    if (result.coverage < 0.6) log('全景覆盖率偏低：可能有些方向没有拍到');
+    ui.panoBadge.textContent = '读取照片…';
+    await generatePanoJs(metas);
   } catch (error) {
     log(`生成全景失败：${errorMessage(error)}`);
     ui.panoBadge.textContent = '生成失败，可以重试';

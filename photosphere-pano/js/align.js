@@ -61,12 +61,37 @@ export function expSO3(w) {
     ];
 }
 /**
+ * 20 节点球面网格的邻接边（同行 yaw 相邻成环、行间 pitch 相邻、极点连第一圈）。
+ * 特征匹配只在这些重叠较大的对上做，控制时间和误匹配率。
+ */
+export function gridEdges(nodes) {
+    const pairs = [];
+    const idx = new Map();
+    nodes.forEach((node, i) => { idx.set(`${node.yaw},${node.pitch}`, i); });
+    const zenith = nodes.findIndex((node) => node.pitch === 90);
+    const nadir = nodes.findIndex((node) => node.pitch === -90);
+    for (const pitch of [60, 0, -60]) {
+        for (let c = 0; c < 6; c += 1) {
+            pairs.push([idx.get(`${c * 60},${pitch}`), idx.get(`${((c + 1) % 6) * 60},${pitch}`)]);
+        }
+    }
+    for (let c = 0; c < 6; c += 1) {
+        pairs.push([idx.get(`${c * 60},60`), idx.get(`${c * 60},0`)]);
+        pairs.push([idx.get(`${c * 60},0`), idx.get(`${c * 60},-60`)]);
+        if (zenith >= 0)
+            pairs.push([zenith, idx.get(`${c * 60},60`)]);
+        if (nadir >= 0)
+            pairs.push([nadir, idx.get(`${c * 60},-60`)]);
+    }
+    return pairs;
+}
+/**
  * 用先验姿态剔除坏匹配：测量 m 与先验相对旋转 R_b R_a^T 的角距超过
  * maxDeg 的边丢弃。罗盘漂移通常只有几度，30° 以上的边几乎都是误匹配。
  */
 export function filterEdgesByPrior(edges, prior, maxDeg = 8) {
     return edges.filter((edge) => {
-        const expected = matMul(prior[edge.b], matTranspose(prior[edge.a]));
+        const expected = matMul(matTranspose(prior[edge.b]), prior[edge.a]);
         return rotAngleDeg(edge.m, expected) <= maxDeg;
     });
 }
@@ -81,8 +106,9 @@ export function optimizeRotations(initial, edges, iterations = 60) {
     const adj = Array.from({ length: n }, () => []);
     for (const edge of edges) {
         const w = Math.min(edge.weight, 200);
+        // 边 a->b 测量 m ≈ R_b^T R_a：对节点 a 残差用 m，对节点 b 残差用 m^T。
         adj[edge.a].push({ other: edge.b, m: edge.m, w });
-        adj[edge.b].push({ other: edge.a, m: matTranspose(edge.m), w }); // 反向边：R_a ≈ m^T R_b
+        adj[edge.b].push({ other: edge.a, m: matTranspose(edge.m), w });
     }
     for (let iter = 0; iter < iterations; iter += 1) {
         let maxStep = 0;
@@ -93,11 +119,11 @@ export function optimizeRotations(initial, edges, iterations = 60) {
             let sumW = 0;
             const delta = [0, 0, 0];
             for (const { other, m, w } of list) {
-                // 节点 i 的局部系残差：phi = log(R_i^T * m^T * R_j)，理想为 0。
-                // 边满足 R_j ≈ m R_i；若 R_j = m R_i exp(delta)，则 phi = delta，
-                // 更新 R_i <- R_i exp(phi) 即可消除误差（右乘局部扰动）。
+                // 节点 i 的局部系残差：E = R_i^T R_j m，理想为 I。
+                // 右乘扰动 R_i <- R_i exp(delta) 后 E' = exp(-delta) E，
+                // 所以 delta = log(E) 时一步消掉误差（Gauss-Seidel）。
                 const ri = rotations[i];
-                const e = matMul(matMul(matTranspose(ri), matTranspose(m)), rotations[other]);
+                const e = matMul(matMul(matTranspose(ri), rotations[other]), m);
                 const phi = logSO3(e);
                 delta[0] += w * phi[0];
                 delta[1] += w * phi[1];

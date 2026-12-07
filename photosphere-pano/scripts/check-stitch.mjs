@@ -207,7 +207,9 @@ check('抬高 20° 落在画面上方', raised && near(raised.v, 100 - 100 * Mat
   const result = accumulator.finish();
   const elapsed = Date.now() - started;
   check('20 张 1024 长边照片覆盖率超过 80%', result.coverage > 0.8, result.coverage.toFixed(3));
-  check('20 张拼接时间在 15 秒内', elapsed < 15000, `${elapsed}ms`);
+  // This is the pure-JS fallback path now (WASM is the default); it only
+  // needs to stay usable, not fast. Keep a generous guard against runaway.
+  check('纯 JS fallback：20 张拼接时间在 60 秒内', elapsed < 60000, `${elapsed}ms`);
   console.log(`     拼接 2048×1024 用时 ${elapsed}ms，覆盖 ${(result.coverage * 100).toFixed(1)}%`);
 }
 

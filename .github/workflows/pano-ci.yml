@@ -56,6 +56,10 @@ jobs:
         working-directory: photosphere-pano
         run: npm run check:align
 
+      - name: Check OpenCV WASM stitching end-to-end (synthetic color chart)
+        working-directory: photosphere-pano
+        run: npm run check:wasm
+
       - name: Verify committed js matches src
         working-directory: photosphere-pano
         run: git diff --exit-code -- js

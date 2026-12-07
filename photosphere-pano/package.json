@@ -13,7 +13,8 @@
     "check:planner": "node scripts/check-planner.mjs",
     "check:capture": "node scripts/check-capture.mjs",
     "check:stitch": "node scripts/check-stitch.mjs",
-    "check:align": "node scripts/check-align.mjs"
+    "check:align": "node scripts/check-align.mjs",
+    "check:wasm": "node scripts/check-wasm.mjs"
   },
   "devDependencies": {
     "typescript": "^5.9.0"
